@@ -26,17 +26,28 @@ class CodeIngestResult:
     repository_mapping_id: uuid.UUID | None
 
 
+_CONTAINER_ROOTS = ("/app/", "/workspace/", "/src/")
+
+
+def _apply_repo_prefix(path: str, repo_path: str) -> str:
+    prefix = repo_path.strip("/").replace("\\", "/")
+    if prefix:
+        return f"{prefix}/{path.lstrip('/')}"
+    return path.lstrip("/")
+
+
 def normalize_repo_path(file_path: str, repo_root: str | None, repo_path: str = "") -> str:
-    """Convert a local absolute path into a repository-relative path."""
+    """Convert a local or container path into a repository-relative path."""
     if not file_path:
         return ""
 
     normalized = file_path.replace("\\", "/")
+    for container_root in _CONTAINER_ROOTS:
+        if normalized.startswith(container_root):
+            return _apply_repo_prefix(normalized[len(container_root) :], repo_path)
+
     if not os.path.isabs(file_path):
-        prefix = repo_path.strip("/").replace("\\", "/")
-        if prefix:
-            normalized = f"{prefix}/{normalized.lstrip('/')}"
-        return normalized.lstrip("/")
+        return _apply_repo_prefix(normalized, repo_path)
 
     if repo_root:
         root = repo_root.replace("\\", "/").rstrip("/")
@@ -55,10 +66,7 @@ def normalize_repo_path(file_path: str, repo_root: str | None, repo_path: str = 
     else:
         normalized = os.path.basename(normalized)
 
-    prefix = repo_path.strip("/").replace("\\", "/")
-    if prefix:
-        normalized = f"{prefix}/{normalized.lstrip('/')}"
-    return normalized.lstrip("/")
+    return _apply_repo_prefix(normalized, repo_path)
 
 
 def resolve_repository_mapping(

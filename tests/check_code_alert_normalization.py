@@ -13,6 +13,14 @@ def main() -> None:
     assert normalized == "api_server.py", normalized
     print("path      ->", normalized)
 
+    container_path = "/app/app/usage.py"
+    normalized = normalize_repo_path(
+        container_path,
+        r"C:\Users\RQ\Documents\Retriva-AI",
+    )
+    assert normalized == "app/usage.py", normalized
+    print("container ->", normalized)
+
     already_relative = normalize_repo_path(
         "app/main.py",
         r"C:\Users\RQ\Documents\Retriva-AI",

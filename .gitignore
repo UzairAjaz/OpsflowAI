@@ -34,3 +34,4 @@ deploy/aws-zero-cost/config.env
 deploy/aws-zero-cost/outputs/
 deploy/aws-zero-cost/.tmp/
 lambda/cloudwatch_forwarder/function.zip
+build/
