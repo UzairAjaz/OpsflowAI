@@ -33,6 +33,8 @@ class CodeAlertMessage(BaseModel):
     request_id: str = ""
     fingerprint: str = ""
     dedupe_key: str = ""
+    source_format: str = "json"
+    raw_log: str = ""
     analysis_only: bool = False
 
     @model_validator(mode="after")

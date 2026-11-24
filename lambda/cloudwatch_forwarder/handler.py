@@ -28,6 +28,24 @@ SERVICE_LOG_GROUP_MAP = json.loads(os.environ.get("SERVICE_LOG_GROUP_MAP") or "{
 
 _ERROR_LEVELS = {"ERROR", "CRITICAL", "FATAL", "EXCEPTION"}
 _STACK_LOCATION = re.compile(r'File "([^"]+)", line (\d+)')
+_RAW_LEVEL = re.compile(
+    r"^\s*(?:\[[^\]]+\]\s*)?(ERROR|CRITICAL|FATAL|EXCEPTION)\b[:\s-]*(.*)$",
+    re.IGNORECASE,
+)
+_UVICORN_ACCESS = re.compile(
+    r'"(?P<method>[A-Z]+)\s+(?P<path>[^"\s]+)\s+HTTP/[^"]+"\s+(?P<status>\d{3})'
+)
+_EXCEPTION_LINE = re.compile(
+    r"^(?P<error_class>(?:[A-Za-z_][\w.]*)?"
+    r"(?:Error|Exception|Warning|Interrupt|Exit|Fault|Timeout|Failure))"
+    r"(?::\s*(?P<message>.*))?$"
+)
+_COMMIT_SHA = re.compile(
+    r"\b(?:commit_sha|git_commit_sha|revision)[=:]\s*[\"']?([0-9a-f]{7,40})",
+    re.IGNORECASE,
+)
+_REQUEST_ID = re.compile(r"\brequest_id[=:]\s*[\"']?([\w-]+)", re.IGNORECASE)
+_TRACE_ID = re.compile(r"\btrace_id[=:]\s*[\"']?([\w-]+)", re.IGNORECASE)
 _MAX_BODY_BYTES = 240_000
 _MAX_STACK_CHARS = 32_000
 _MAX_MESSAGE_CHARS = 4_000
@@ -72,6 +90,141 @@ def _stack_location(record: dict[str, Any]) -> tuple[str, int]:
     return "", 0
 
 
+def _last_stack_location(text: str) -> tuple[str, int]:
+    """Return the deepest Python frame in a traceback block."""
+    matches = list(_STACK_LOCATION.finditer(text))
+    if not matches:
+        return "", 0
+    match = matches[-1]
+    return match.group(1), int(match.group(2))
+
+
+def _raw_metadata(text: str) -> dict[str, str]:
+    commit_sha = _COMMIT_SHA.search(text)
+    request_id = _REQUEST_ID.search(text)
+    trace_id = _TRACE_ID.search(text)
+    return {
+        "commit_sha": commit_sha.group(1) if commit_sha else "",
+        "request_id": request_id.group(1) if request_id else "",
+        "trace_id": trace_id.group(1) if trace_id else "",
+    }
+
+
+def _raw_exception_line(line: str) -> re.Match[str] | None:
+    """Match a Python exception line, ignoring indented traceback source lines."""
+    if not line or line != line.lstrip():
+        return None
+    return _EXCEPTION_LINE.match(line.strip())
+
+
+def parse_raw_log(message_text: str) -> dict[str, Any] | None:
+    """Normalize a non-JSON CloudWatch line into the alert record shape.
+
+    Handles Python tracebacks, uvicorn 5xx access lines, and plain error logs.
+    Returns ``None`` for lines that are not errors, so the caller can skip noise.
+    """
+    text = str(message_text or "").strip()
+    if not text:
+        return None
+
+    metadata = _raw_metadata(text)
+
+    if "Traceback (most recent call last):" in text:
+        exception_match = None
+        exception_line = ""
+        for line in reversed(text.splitlines()):
+            if not line.strip():
+                continue
+            match = _raw_exception_line(line)
+            if match is not None:
+                exception_match = match
+                exception_line = line.strip()
+                break
+        if exception_match is None:
+            return None
+        file_path, line_number = _last_stack_location(text)
+        return {
+            "level": "ERROR",
+            "status_code": 0,
+            "path": "",
+            "error_class": exception_match.group("error_class"),
+            "message": exception_line,
+            "stack_trace": text,
+            "file": file_path,
+            "line": line_number,
+            "commit_sha": metadata["commit_sha"],
+            "request_id": metadata["request_id"],
+            "trace_id": metadata["trace_id"],
+            "source_format": "raw",
+            "raw_log": text,
+        }
+
+    access = _UVICORN_ACCESS.search(text)
+    if access is not None:
+        status_code = _as_int(access.group("status"))
+        if status_code < 500:
+            return None
+        return {
+            "level": "ERROR",
+            "status_code": status_code,
+            "path": access.group("path"),
+            "error_class": "HTTPError",
+            "message": text,
+            "stack_trace": "",
+            "file": "",
+            "line": 0,
+            "commit_sha": metadata["commit_sha"],
+            "request_id": metadata["request_id"],
+            "trace_id": metadata["trace_id"],
+            "source_format": "raw",
+            "raw_log": text,
+        }
+
+    level_match = _RAW_LEVEL.match(text)
+    if level_match is not None:
+        summary = level_match.group(2).strip() or text
+        exception_match = _EXCEPTION_LINE.match(summary)
+        file_path, line_number = _last_stack_location(text)
+        return {
+            "level": level_match.group(1).upper(),
+            "status_code": 0,
+            "path": "",
+            "error_class": (
+                exception_match.group("error_class") if exception_match else ""
+            ),
+            "message": summary,
+            "stack_trace": "",
+            "file": file_path,
+            "line": line_number,
+            "commit_sha": metadata["commit_sha"],
+            "request_id": metadata["request_id"],
+            "trace_id": metadata["trace_id"],
+            "source_format": "raw",
+            "raw_log": text,
+        }
+
+    exception_match = _EXCEPTION_LINE.match(text)
+    if exception_match is not None:
+        file_path, line_number = _last_stack_location(text)
+        return {
+            "level": "ERROR",
+            "status_code": 0,
+            "path": "",
+            "error_class": exception_match.group("error_class"),
+            "message": text,
+            "stack_trace": "",
+            "file": file_path,
+            "line": line_number,
+            "commit_sha": metadata["commit_sha"],
+            "request_id": metadata["request_id"],
+            "trace_id": metadata["trace_id"],
+            "source_format": "raw",
+            "raw_log": text,
+        }
+
+    return None
+
+
 def _service_name(record: dict[str, Any], log_group: str) -> str:
     if record.get("service"):
         return str(record["service"])
@@ -100,6 +253,8 @@ def build_alert_message(
     stack_trace = str(
         record.get("stack_trace") or record.get("traceback") or ""
     )[:_MAX_STACK_CHARS]
+    source_format = str(record.get("source_format") or "json")
+    raw_log = str(record.get("raw_log") or "")[:_MAX_STACK_CHARS]
     commit_sha = str(
         record.get("commit_sha")
         or record.get("git_commit_sha")
@@ -158,7 +313,9 @@ def build_alert_message(
         "request_id": request_id,
         "fingerprint": fingerprint,
         "dedupe_key": dedupe_key,
-        "analysis_only": not bool(commit_sha),
+        "source_format": source_format,
+        "raw_log": raw_log,
+        "analysis_only": not (commit_sha and file_path and line_number),
     }
 
 
@@ -209,16 +366,15 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
 
     log_group = str(payload.get("logGroup", ""))
     messages: list[dict[str, Any]] = []
+    service = SERVICE_NAME
+    pending_traceback: list[str] = []
+    pending_traceback_event: dict[str, Any] | None = None
+    pending_raw: tuple[str, dict[str, Any]] | None = None
 
-    for log_event in payload.get("logEvents", []):
-        message_text = log_event.get("message", "")
-        try:
-            record = json.loads(message_text)
-        except (TypeError, json.JSONDecodeError):
-            continue
-        if not isinstance(record, dict) or not should_forward(record):
-            continue
-
+    def append(record: dict[str, Any], log_event: dict[str, Any]) -> None:
+        nonlocal service
+        if not should_forward(record):
+            return
         service = _service_name(record, log_group)
         message = build_alert_message(record, payload, log_event, service)
         body_size = len(json.dumps(message).encode("utf-8"))
@@ -226,6 +382,90 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             message["stack_trace"] = message["stack_trace"][:8_000]
             message["message"] = message["message"][:1_000]
         messages.append(message)
+
+    def flush_traceback() -> None:
+        nonlocal pending_traceback, pending_traceback_event
+        if not pending_traceback:
+            return
+        block = "\n".join(pending_traceback)
+        log_event = pending_traceback_event or {}
+        pending_traceback = []
+        pending_traceback_event = None
+        record = parse_raw_log(block)
+        if record is not None:
+            append(record, log_event)
+
+    def flush_raw() -> None:
+        nonlocal pending_raw
+        if pending_raw is not None:
+            text, log_event = pending_raw
+            pending_raw = None
+            record = parse_raw_log(text)
+            if record is not None:
+                append(record, log_event)
+        flush_traceback()
+
+    for log_event in payload.get("logEvents", []):
+        message_text = log_event.get("message", "")
+        try:
+            record = json.loads(message_text)
+        except (TypeError, json.JSONDecodeError):
+            record = None
+
+        if isinstance(record, dict):
+            flush_raw()
+            if (
+                "log" in record
+                and not any(
+                    key in record
+                    for key in ("level", "status_code", "error_class", "stack_trace")
+                )
+            ):
+                raw_record = parse_raw_log(str(record.get("log") or ""))
+                if raw_record is not None:
+                    append(raw_record, log_event)
+                continue
+            append(record, log_event)
+            continue
+
+        raw_text = str(message_text or "").strip()
+        if not raw_text:
+            continue
+
+        if pending_raw is not None:
+            pending_text, pending_event = pending_raw
+            if raw_text.startswith("Traceback (most recent call last):"):
+                pending_traceback = [pending_text, raw_text]
+                pending_traceback_event = log_event
+                pending_raw = None
+                continue
+            pending_raw = None
+            pending_record = parse_raw_log(pending_text)
+            if pending_record is not None:
+                append(pending_record, pending_event)
+
+        if raw_text.startswith("Traceback (most recent call last):"):
+            flush_traceback()
+            pending_traceback = [raw_text]
+            pending_traceback_event = log_event
+            continue
+
+        if pending_traceback:
+            pending_traceback.append(raw_text)
+            pending_traceback_event = log_event
+            if _raw_exception_line(raw_text) is not None:
+                flush_traceback()
+            continue
+
+        if _RAW_LEVEL.match(raw_text) is not None:
+            pending_raw = (raw_text, log_event)
+            continue
+
+        raw_record = parse_raw_log(raw_text)
+        if raw_record is not None:
+            append(raw_record, log_event)
+
+    flush_raw()
 
     forwarded = _send_batch(messages)
     print(json.dumps({"forwarded": forwarded, "service": service, "log_group": log_group}))
