@@ -48,3 +48,14 @@ The first project creates its tenant automatically. No seed data is used.
 - Empty and error states for an empty database
 
 The Incidents and Approvals screens are placeholders until Step 3.
+
+## Smoke test
+
+With the API and dev server running:
+
+```powershell
+npx playwright install chromium
+npm run smoke
+```
+
+Screenshots are written to `ui/.tmp/`.
