@@ -35,3 +35,9 @@ deploy/aws-zero-cost/outputs/
 deploy/aws-zero-cost/.tmp/
 lambda/cloudwatch_forwarder/function.zip
 build/
+
+# OpsFlow UI
+ui/node_modules/
+ui/dist/
+ui/.env.local
+ui/.tmp/
