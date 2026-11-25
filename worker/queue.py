@@ -30,3 +30,16 @@ def enqueue_incident(alert_signature: str, payload: dict):
         result_ttl=settings.queue_result_ttl_seconds,
         failure_ttl=settings.queue_failure_ttl_seconds,
     )
+
+
+def enqueue_code_fix(incident_id: str):
+    from worker.tasks import run_code_fix_job
+
+    return get_queue().enqueue(
+        run_code_fix_job,
+        incident_id,
+        job_id=f"code_fix_{incident_id}",
+        job_timeout=settings.worker_job_timeout_seconds,
+        result_ttl=settings.queue_result_ttl_seconds,
+        failure_ttl=settings.queue_failure_ttl_seconds,
+    )

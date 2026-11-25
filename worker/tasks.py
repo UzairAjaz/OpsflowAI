@@ -95,3 +95,10 @@ def handle_new_alert(alert_signature: str, payload: dict, graph=None) -> dict:
         "incident_id": incident_id,
         "graph_status": graph_status,
     }
+
+
+def run_code_fix_job(incident_id: str) -> dict:
+    """RQ entry point for a UI-requested code-fix retry."""
+    from app.code_fix.runner import run_code_fix
+
+    return run_code_fix(uuid.UUID(incident_id))

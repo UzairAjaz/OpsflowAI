@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 
 from app.config import settings
-from db.models import Incident, RepositoryMapping
+from db.models import AuditLog, Incident, RepositoryMapping, Tenant
 from db.session import SessionLocal
 from integrations.github_app import GitHubAppClient
 from observability.logging import get_logger
@@ -99,6 +99,20 @@ def create_revert_pr(incident_id: uuid.UUID, *, reason: str) -> dict:
         incident.revert_pr_number = pr.number
         incident.revert_pr_url = pr.url
         incident.revert_status = "draft"
+        if session.get(Tenant, incident.tenant_id) is not None:
+            session.add(
+                AuditLog(
+                    tenant_id=incident.tenant_id,
+                    incident_id=incident.incident_id,
+                    action="revert.pr_opened",
+                    actor="agent",
+                    details={
+                        "revert_pr_number": pr.number,
+                        "revert_pr_url": pr.url,
+                        "reason": reason,
+                    },
+                )
+            )
         session.commit()
         log.bind(
             incident_id=str(incident.incident_id),

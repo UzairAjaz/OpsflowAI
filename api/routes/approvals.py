@@ -14,7 +14,10 @@ from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from api.auth import Principal, ensure_incident_tenant, get_principal, require_role
+from api.schemas.approvals import ApprovalQueueItem, ApprovalQueueResponse
 from api.security import verify_slack_signature
+from api.services.incidents import occurrence_subquery
+from api.services.tenancy import tenant_scope
 from app.approval_service import is_pending, resume_incident
 from app.approval_store import consume_approval_token
 from app.approval_tokens import verify_approval_token
@@ -312,6 +315,57 @@ async def slack_interactions(request: Request) -> dict:
 async def me(principal: Principal = Depends(get_principal)) -> dict:
     require_role(principal, "viewer", "responder", "approver", "admin")
     return principal.model_dump()
+
+@router.get("/pending", response_model=ApprovalQueueResponse)
+def pending_approvals(
+    principal: Principal = Depends(get_principal),
+) -> ApprovalQueueResponse:
+    require_role(principal, "viewer", "responder", "approver", "admin")
+    occurrences = occurrence_subquery()
+    with SessionLocal() as session:
+        statement = (
+            select(Incident, occurrences.c.occurrences)
+            .outerjoin(
+                occurrences,
+                occurrences.c.incident_id == Incident.incident_id,
+            )
+            .where(
+                Incident.status.in_(["awaiting_approval", "awaiting_review"])
+            )
+            .order_by(Incident.created_at.asc())
+            .limit(100)
+        )
+        scope = tenant_scope(principal)
+        if scope:
+            statement = statement.where(Incident.tenant_id == scope)
+        rows = session.execute(statement).all()
+
+    items = [
+        ApprovalQueueItem(
+            thread_id=incident.thread_id,
+            approval_type=(
+                "remediation"
+                if incident.status == "awaiting_approval"
+                else "draft_pr"
+            ),
+            tenant_id=incident.tenant_id,
+            service=incident.service,
+            error_class=incident.error_class,
+            error_message=incident.error_message,
+            severity=incident.severity,
+            status=incident.status,
+            created_at=incident.created_at,
+            approval_requested_at=incident.approval_requested_at,
+            pr_number=incident.pr_number,
+            pr_url=incident.pr_url,
+            ci_status=incident.ci_status,
+            fix_status=incident.fix_status,
+            occurrences=max(1, int(count or 1)),
+        )
+        for incident, count in rows
+    ]
+    return ApprovalQueueResponse(items=items, total=len(items))
+
 
 @router.get("/{thread_id}")
 async def pending(

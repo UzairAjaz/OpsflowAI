@@ -125,6 +125,15 @@ def get_principal(
 
     raise HTTPException(status_code=401, detail="missing credentials")
 
+def is_platform_admin(principal: Principal) -> bool:
+    return principal.role == "admin" and principal.tenant_id == "*"
+
+
+def tenant_scope(principal: Principal) -> str | None:
+    """Return the tenant filter, or None when the principal sees all tenants."""
+    return None if is_platform_admin(principal) else principal.tenant_id
+
+
 def require_role(principal: Principal, *allowed: Role) -> None:
     if principal.role not in allowed:
         raise HTTPException(status_code=403, detail="insufficient permissions")
@@ -135,7 +144,7 @@ def ensure_incident_tenant(thread_id: str, tenant_id: str) -> None:
             select(Incident).where(Incident.thread_id == thread_id)
         ).scalar_one_or_none()
 
-    if incident is not None and incident.tenant_id != tenant_id:
+    if incident is not None and tenant_id != "*" and incident.tenant_id != tenant_id:
         raise HTTPException(status_code=404, detail="incident not found")
 
 __all__ = [
@@ -145,5 +154,7 @@ __all__ = [
     "create_access_token",
     "ensure_incident_tenant",
     "get_principal",
+    "is_platform_admin",
     "require_role",
+    "tenant_scope",
 ]

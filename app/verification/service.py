@@ -11,7 +11,7 @@ from sqlalchemy import or_, select
 
 from app.config import settings
 from app.revert.service import create_revert_pr
-from db.models import Incident, RepositoryMapping
+from db.models import AuditLog, Incident, RepositoryMapping, Tenant
 from db.session import SessionLocal
 from integrations.github_app import GitHubAppClient
 from integrations.notifications import send_gmail_event
@@ -105,6 +105,20 @@ def _client(incident: Incident, mapping: RepositoryMapping) -> GitHubAppClient:
     )
 
 
+def _audit(session, incident: Incident, action: str, details: dict) -> None:
+    if session.get(Tenant, incident.tenant_id) is None:
+        return
+    session.add(
+        AuditLog(
+            tenant_id=incident.tenant_id,
+            incident_id=incident.incident_id,
+            action=action,
+            actor="system",
+            details=details,
+        )
+    )
+
+
 def verify_incident(incident_id: uuid.UUID, *, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
     with SessionLocal() as session:
@@ -142,6 +156,15 @@ def verify_incident(incident_id: uuid.UUID, *, now: datetime | None = None) -> d
             incident.verification_status = "pending"
             incident.fix_status = "merged"
             incident.status = "verifying"
+            _audit(
+                session,
+                incident,
+                "verification.started",
+                {
+                    "pr_number": incident.pr_number,
+                    "merge_commit_sha": incident.merge_commit_sha or "",
+                },
+            )
             session.commit()
             log.bind(
                 incident_id=str(incident.incident_id),
@@ -175,6 +198,22 @@ def verify_incident(incident_id: uuid.UUID, *, now: datetime | None = None) -> d
             incident.verification_status = "regressed"
             incident.status = "regressed"
             incident.fix_status = "regressed"
+            _audit(
+                session,
+                incident,
+                "verification.regressed",
+                {
+                    "error_fingerprint": incident.error_fingerprint or "",
+                    "matching_event": {
+                        "event_id": match.get("event_id", ""),
+                        "timestamp": match.get("timestamp", ""),
+                        "error_class": match.get("error_class", ""),
+                        "file": match.get("file", ""),
+                        "line": match.get("line", 0),
+                        "message": str(match.get("message", ""))[:500],
+                    },
+                },
+            )
             session.commit()
             revert = create_revert_pr(
                 incident.incident_id,
@@ -199,6 +238,19 @@ def verify_incident(incident_id: uuid.UUID, *, now: datetime | None = None) -> d
             incident.status = "resolved"
             incident.fix_status = "resolved"
             incident.resolved_at = now
+            _audit(
+                session,
+                incident,
+                "verification.resolved",
+                {
+                    "error_fingerprint": incident.error_fingerprint or "",
+                    "verification_deadline": (
+                        incident.verification_deadline.isoformat()
+                        if incident.verification_deadline
+                        else ""
+                    ),
+                },
+            )
             session.commit()
             send_gmail_event(
                 event="resolved",

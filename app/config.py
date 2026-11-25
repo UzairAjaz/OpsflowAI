@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     aws_profile: str = Field(default="default")
     aws_region: str = Field(default="eu-north-1")
     sqs_alert_queue_url: str = Field(default="")
+    sqs_dlq_queue_url: str = Field(default="")
     sqs_wait_time_seconds: int = Field(default=20)
     sqs_visibility_timeout_seconds: int = Field(default=900)
     sqs_max_messages: int = Field(default=1)
@@ -67,6 +68,8 @@ class Settings(BaseSettings):
     )
     ollama_code_model: str = Field(default="qwen2.5-coder:3b")
     ollama_code_timeout_seconds: int = Field(default=900)
+    code_fix_test_timeout_seconds: int = Field(default=300)
+    code_fix_test_output_chars: int = Field(default=20_000)
     github_retry_attempts: int = Field(default=3)
     ollama_retry_attempts: int = Field(default=3)
 
@@ -84,6 +87,10 @@ class Settings(BaseSettings):
 
     api_host: str = Field(default="0.0.0.0")
     api_port: int = Field(default=8000)
+    api_cors_origins: str = Field(
+        default="http://localhost:5173,http://127.0.0.1:5173"
+    )
+    api_max_page_size: int = Field(default=100)
 
     database_url: str = Field(
         default="postgresql+psycopg://opsflow:opsflow@localhost:5432/opsflow"

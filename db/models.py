@@ -41,6 +41,23 @@ class Tenant(Base):
         nullable=False,
     )
 
+class SystemSetting(Base):
+
+    __tablename__ = "system_settings"
+
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    value: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+    updated_by: Mapped[str | None] = mapped_column(String(255))
+
+
 class User(Base):
 
     __tablename__ = "users"
@@ -219,6 +236,10 @@ class ProcessedAlert(Base):
         UUID(as_uuid=True), ForeignKey("incidents.incident_id"), nullable=True
     )
 
+    __table_args__ = (
+        Index("ix_processed_alerts_incident_id", "incident_id"),
+    )
+
 class RepositoryMapping(Base):
 
     __tablename__ = "repository_mappings"
@@ -245,7 +266,11 @@ class RepositoryMapping(Base):
         String(64), nullable=False, default="main", server_default="main"
     )
     log_group: Mapped[str | None] = mapped_column(String(255))
+    test_command: Mapped[str | None] = mapped_column(Text)
     enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
+    code_fix_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
     created_at: Mapped[datetime] = mapped_column(
@@ -305,6 +330,7 @@ class Incident(Base):
     pr_url: Mapped[str | None] = mapped_column(String(512))
     pr_state: Mapped[str | None] = mapped_column(String(32))
     patch_diff: Mapped[str | None] = mapped_column(Text)
+    validation_result: Mapped[dict | None] = mapped_column(JSONB)
     model_name: Mapped[str | None] = mapped_column(String(128))
     ci_status: Mapped[str | None] = mapped_column(String(32))
     fix_commit_sha: Mapped[str | None] = mapped_column(String(40))
@@ -332,6 +358,9 @@ class Incident(Base):
     __table_args__ = (
         Index("ix_incidents_service_error_class", "service", "error_class"),
         Index("ix_incidents_status", "status"),
+        Index("ix_incidents_tenant_created_at", "tenant_id", "created_at"),
+        Index("ix_incidents_status_created_at", "status", "created_at"),
+        Index("ix_incidents_service_created_at", "service", "created_at"),
     )
 
 class ExecutionLog(Base):

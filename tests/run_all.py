@@ -19,6 +19,7 @@ TESTS = [
     "tests.check_code_fix_kill_switch",
     "tests.check_code_alert_normalization",
     "tests.check_lambda_raw",
+    "tests.check_ui_api",
     "tests.check_week1",
     "tests.check_kb",
     "tests.check_history",

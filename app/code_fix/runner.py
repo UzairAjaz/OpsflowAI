@@ -6,7 +6,9 @@ import uuid
 from pathlib import Path
 
 from app.code_fix.context import fetch_code_context
+from app.code_fix.kill_switch import effective_code_fix_enabled, is_analysis_only
 from app.code_fix.llm import generate_patch
+from app.code_fix.test_runner import ProjectTestResult, run_project_tests
 from app.code_fix.validation import validate_patch
 from app.config import settings
 from db.models import AuditLog, Incident, RepositoryMapping, Tenant
@@ -26,7 +28,28 @@ def _mapping_for(session, incident: Incident) -> RepositoryMapping | None:
     return None
 
 
-def _pr_body(incident: Incident, patch, validation, check_summary) -> str:
+def _pr_body(
+    incident: Incident,
+    patch,
+    validation,
+    check_summary,
+    test_result: ProjectTestResult | None = None,
+) -> str:
+    test_command = test_result.command if test_result and test_result.command else "not configured"
+    test_status = test_result.status if test_result else "not configured"
+    test_exit = test_result.exit_code if test_result else None
+    test_duration = test_result.duration_ms if test_result else 0
+    test_output = (
+        test_result.output[-4_000:] if test_result and test_result.output else ""
+    )
+    test_section = (
+        f"- Command: `{test_command}`\n"
+        f"- Status: `{test_status}`\n"
+        f"- Exit code: `{test_exit}`\n"
+        f"- Duration: `{test_duration} ms`\n"
+    )
+    if test_output:
+        test_section += f"\n```text\n{test_output}\n```\n"
     return f"""## OpsFlow AI Draft Fix
 
 **Incident:** `{incident.thread_id}`  
@@ -47,6 +70,10 @@ def _pr_body(incident: Incident, patch, validation, check_summary) -> str:
 - Python compile: passed
 - Ruff: passed
 - Secret scan: passed
+
+### Tests
+
+{test_section}
 
 ### CI
 
@@ -88,8 +115,8 @@ def run_code_fix(incident_id: uuid.UUID, *, force: bool = False) -> dict:
             return {"status": "repo_mapping_missing", "incident_id": str(incident_id)}
 
         if not force and (
-            not settings.code_fix_enabled
-            or settings.code_fix_analysis_only
+            not effective_code_fix_enabled(mapping)
+            or is_analysis_only()
             or incident.analysis_only
         ):
             incident.fix_status = "disabled"
@@ -148,7 +175,17 @@ def run_code_fix(incident_id: uuid.UUID, *, force: bool = False) -> dict:
                 patch,
                 repo_root=Path(mapping.local_repo_root),
             )
+            validation_payload = {
+                "static": {
+                    "ok": validation.ok,
+                    "errors": validation.errors,
+                    "added_lines": validation.added_lines,
+                    "removed_lines": validation.removed_lines,
+                },
+                "tests": {"status": "not_run"},
+            }
             if not validation.ok:
+                incident.validation_result = validation_payload
                 incident.fix_status = "patch_invalid"
                 incident.fix_error = "; ".join(validation.errors)
                 _audit(
@@ -162,6 +199,38 @@ def run_code_fix(incident_id: uuid.UUID, *, force: bool = False) -> dict:
                     "status": "patch_invalid",
                     "incident_id": str(incident_id),
                     "errors": validation.errors,
+                }
+
+            test_result = run_project_tests(
+                repo_root=Path(mapping.local_repo_root),
+                commit_sha=incident.commit_sha,
+                patch_diff=patch.unified_diff,
+                test_command=mapping.test_command or "",
+            )
+            validation_payload["tests"] = test_result.as_dict()
+            incident.validation_result = validation_payload
+            if test_result.status in {"failed", "timeout", "error"}:
+                incident.fix_status = "tests_failed"
+                incident.fix_error = (
+                    test_result.error
+                    or f"project test command failed (exit {test_result.exit_code})"
+                )
+                _audit(
+                    session,
+                    incident,
+                    "code_fix.tests_failed",
+                    {
+                        "status": test_result.status,
+                        "command": test_result.command,
+                        "exit_code": test_result.exit_code,
+                        "output": test_result.output[-2_000:],
+                    },
+                )
+                session.commit()
+                return {
+                    "status": "tests_failed",
+                    "incident_id": str(incident_id),
+                    "tests": test_result.as_dict(),
                 }
 
             base_commit = client.get_commit(incident.commit_sha)
@@ -187,7 +256,13 @@ def run_code_fix(incident_id: uuid.UUID, *, force: bool = False) -> dict:
             client.create_branch(branch=branch, sha=fix_commit_sha)
             pr = client.open_draft_pr(
                 title=f"fix: {incident.error_class or 'error'} in {context.file_path}",
-                body=_pr_body(incident, patch, validation, {"status": "pending"}),
+                body=_pr_body(
+                    incident,
+                    patch,
+                    validation,
+                    {"status": "pending"},
+                    test_result,
+                ),
                 head=branch,
                 base=mapping.base_branch,
             )
@@ -248,7 +323,7 @@ def run_code_fix(incident_id: uuid.UUID, *, force: bool = False) -> dict:
             incident.pr_state = pr_state.get("state")
             client.update_pr_body(
                 pr.number,
-                _pr_body(incident, patch, validation, checks),
+                _pr_body(incident, patch, validation, checks, test_result),
             )
             _audit(
                 session,
