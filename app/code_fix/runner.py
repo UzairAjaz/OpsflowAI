@@ -136,6 +136,29 @@ def run_code_fix(incident_id: uuid.UUID, *, force: bool = False) -> dict:
             session.commit()
             return {"status": "commit_sha_missing", "incident_id": str(incident_id)}
 
+        if not force and incident.status in {"resolved", "regressed", "rejected"}:
+            log.bind(
+                incident_id=str(incident_id),
+                status=incident.status,
+            ).info("code fix skipped; incident is terminal")
+            return {
+                "status": "incident_terminal",
+                "incident_id": str(incident_id),
+                "incident_status": incident.status,
+            }
+
+        if not force and incident.pr_number is not None:
+            log.bind(
+                incident_id=str(incident_id),
+                pr_number=incident.pr_number,
+            ).info("code fix skipped; a pull request already exists")
+            return {
+                "status": "pr_exists",
+                "incident_id": str(incident_id),
+                "pr_number": incident.pr_number,
+                "pr_url": incident.pr_url,
+            }
+
         incident.fix_status = "generating"
         incident.fix_error = None
         session.commit()
