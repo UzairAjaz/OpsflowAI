@@ -39,15 +39,16 @@ Open **Settings → Project profiles → Add project** and enter:
 
 The first project creates its tenant automatically. No seed data is used.
 
-## Step 2 scope
+## Implemented screens
 
 - App shell, routing, responsive navigation
 - Dashboard metric cards, 7-day stacked trend, real health strip
+- Incidents list with project/status/severity filters, search, occurrences, and pagination
+- Incident detail with pipeline stepper, overview, timeline, patch/validation, verification, and context sidebar
+- Approvals queue for remediation approvals and Draft PR reviews
 - Project profile CRUD
 - Global and per-project kill switches
 - Empty and error states for an empty database
-
-The Incidents and Approvals screens are placeholders until Step 3.
 
 ## Smoke test
 
