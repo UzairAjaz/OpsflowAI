@@ -248,6 +248,14 @@ async def revert_incident(
                     "revert_pr_url": incident.revert_pr_url,
                 },
             )
+        if (
+            incident.status != "regressed"
+            and incident.verification_status != "regressed"
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="revert is only available for regressed incidents",
+            )
         if not incident.file_path or not incident.commit_sha:
             raise HTTPException(
                 status_code=409,

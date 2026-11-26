@@ -13,7 +13,9 @@ const titles: Record<string, string> = {
 
 export function AppShell() {
   const location = useLocation();
-  const title = titles[location.pathname] ?? "OpsFlow";
+  const title = location.pathname.startsWith("/incidents/")
+    ? "Incident detail"
+    : (titles[location.pathname] ?? "OpsFlow");
 
   return (
     <div className="flex min-h-screen bg-background">
