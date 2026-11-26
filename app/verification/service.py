@@ -137,7 +137,7 @@ def verify_incident(incident_id: uuid.UUID, *, now: datetime | None = None) -> d
 
         client = _client(incident, mapping)
         pr = client.get_pr(incident.pr_number)
-        incident.pr_state = pr.get("state")
+        incident.pr_state = "merged" if pr.get("merged") else pr.get("state")
 
         if not pr.get("merged"):
             if pr.get("state") == "closed":
