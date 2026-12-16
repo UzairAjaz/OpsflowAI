@@ -1,11 +1,8 @@
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Fingerprint, GitCommitHorizontal } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { CopyButton } from "@/components/copy-button";
-import {
-  FixStatusBadge,
-  humanize,
-} from "@/components/incidents/badges";
+import { FixStatusBadge, humanize } from "@/components/incidents/badges";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDateTime } from "@/lib/format";
@@ -19,8 +16,8 @@ function ContextRow({
   children: ReactNode;
 }) {
   return (
-    <div className="flex items-start justify-between gap-3 border-b py-2.5 first:pt-0 last:border-0 last:pb-0">
-      <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+    <div className="flex items-start justify-between gap-3 border-b border-border/50 py-2.5 first:pt-0 last:border-0 last:pb-0">
+      <span className="shrink-0 text-[9px] font-medium uppercase tracking-[0.12em] text-muted-foreground/70">
         {label}
       </span>
       <div className="min-w-0 text-right text-[11px]">{children}</div>
@@ -55,8 +52,11 @@ export function IncidentContext({ incident }: { incident: IncidentDetail }) {
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex-row items-center justify-between space-y-0">
         <CardTitle>Context</CardTitle>
+        <span className="font-mono text-[9px] text-muted-foreground/60">
+          {incident.thread_id}
+        </span>
       </CardHeader>
       <CardContent>
         <ContextRow label="Project">
@@ -71,10 +71,10 @@ export function IncidentContext({ incident }: { incident: IncidentDetail }) {
                 href={project.repo_url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 hover:underline"
+                className="inline-flex items-center gap-1 text-primary hover:underline"
               >
                 {project.repo_full_name}
-                <ExternalLink className="h-3 w-3 text-muted-foreground" />
+                <ExternalLink className="h-3 w-3" />
               </a>
             ) : (
               project.repo_full_name
@@ -82,21 +82,19 @@ export function IncidentContext({ incident }: { incident: IncidentDetail }) {
           </ContextRow>
         ) : null}
 
-        {project?.base_branch ? (
-          <ContextRow label="Branch">
-            <span className="font-mono">{project.base_branch}</span>
+        {project?.target_branch ? (
+          <ContextRow label="Default branch">
+            <span className="rounded border border-border/60 bg-surface/40 px-1.5 py-0.5 font-mono text-[10px]">
+              {project.target_branch}
+            </span>
           </ContextRow>
         ) : null}
 
         <ContextRow label="Occurrences">
-          <span className="tabular-nums">{incident.occurrences}</span>
+          <span className="font-mono tabular-nums">{incident.occurrences}</span>
         </ContextRow>
-        <ContextRow label="First seen">
-          {formatDateTime(incident.first_seen)}
-        </ContextRow>
-        <ContextRow label="Last seen">
-          {formatDateTime(incident.last_seen)}
-        </ContextRow>
+        <ContextRow label="First seen">{formatDateTime(incident.first_seen)}</ContextRow>
+        <ContextRow label="Last seen">{formatDateTime(incident.last_seen)}</ContextRow>
 
         <ContextRow label="Commit">
           {incident.commit_sha ? (
@@ -105,10 +103,11 @@ export function IncidentContext({ incident }: { incident: IncidentDetail }) {
                 href={commitUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 font-mono text-[10px] hover:underline"
+                className="inline-flex items-center gap-1 font-mono text-[10px] text-primary hover:underline"
               >
+                <GitCommitHorizontal className="h-3 w-3" />
                 {incident.commit_sha.slice(0, 10)}
-                <ExternalLink className="h-3 w-3 text-muted-foreground" />
+                <ExternalLink className="h-3 w-3" />
               </a>
             ) : (
               <span className="font-mono text-[10px]">
@@ -127,11 +126,14 @@ export function IncidentContext({ incident }: { incident: IncidentDetail }) {
                 href={fileUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 font-mono text-[10px] hover:underline"
+                className="inline-flex max-w-[190px] items-center gap-1 truncate font-mono text-[10px] text-primary hover:underline"
+                title={`${incident.file_path}${
+                  incident.line_number ? `:${incident.line_number}` : ""
+                }`}
               >
                 {incident.file_path}
                 {incident.line_number ? `:${incident.line_number}` : ""}
-                <ExternalLink className="h-3 w-3 text-muted-foreground" />
+                <ExternalLink className="h-3 w-3 shrink-0" />
               </a>
             ) : (
               <span className="font-mono text-[10px]">
@@ -145,7 +147,10 @@ export function IncidentContext({ incident }: { incident: IncidentDetail }) {
         </ContextRow>
 
         <ContextRow label="Fingerprint">
-          <CopyableValue value={incident.error_fingerprint} />
+          <div className="flex items-center justify-end gap-1">
+            <Fingerprint className="h-3 w-3 text-muted-foreground" />
+            <CopyableValue value={incident.error_fingerprint} />
+          </div>
         </ContextRow>
         <ContextRow label="Request">
           <CopyableValue value={incident.request_id} />
@@ -162,10 +167,10 @@ export function IncidentContext({ incident }: { incident: IncidentDetail }) {
                   href={incident.pr_url}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 hover:underline"
+                  className="inline-flex items-center gap-1 text-primary hover:underline"
                 >
                   #{incident.pr_number}
-                  <ExternalLink className="h-3 w-3 text-muted-foreground" />
+                  <ExternalLink className="h-3 w-3" />
                 </a>
               ) : (
                 `#${incident.pr_number}`
@@ -195,22 +200,22 @@ export function IncidentContext({ incident }: { incident: IncidentDetail }) {
 
         {incident.fix_status ? (
           <ContextRow label="Fix">
-            <FixStatusBadge
-              status={incident.fix_status}
-              ciStatus={null}
-            />
+            <FixStatusBadge status={incident.fix_status} ciStatus={null} />
           </ContextRow>
         ) : null}
 
         {incident.model_name ? (
           <ContextRow label="Model">
-            <span className="font-mono text-[10px]">{incident.model_name}</span>
+            <span className="font-mono text-[10px] text-ai">{incident.model_name}</span>
           </ContextRow>
         ) : null}
 
         {incident.log_group ? (
           <ContextRow label="Log group">
-            <span className="block max-w-[190px] truncate font-mono text-[10px]" title={incident.log_group}>
+            <span
+              className="block max-w-[190px] truncate font-mono text-[10px]"
+              title={incident.log_group}
+            >
               {incident.log_group}
             </span>
           </ContextRow>
@@ -218,7 +223,10 @@ export function IncidentContext({ incident }: { incident: IncidentDetail }) {
 
         {incident.log_stream ? (
           <ContextRow label="Log stream">
-            <span className="block max-w-[190px] truncate font-mono text-[10px]" title={incident.log_stream}>
+            <span
+              className="block max-w-[190px] truncate font-mono text-[10px]"
+              title={incident.log_stream}
+            >
               {incident.log_stream}
             </span>
           </ContextRow>

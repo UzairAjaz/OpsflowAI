@@ -3,6 +3,7 @@
 @tailwind utilities;
 
 @layer base {
+  /* Light theme — Obsidian & Acid Lime (light counterpart). */
   :root {
     --background: 0 0% 98%;
     --foreground: 240 10% 3.9%;
@@ -10,20 +11,216 @@
     --card-foreground: 240 10% 3.9%;
     --popover: 0 0% 100%;
     --popover-foreground: 240 10% 3.9%;
-    --primary: 240 5.9% 10%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 240 4.8% 95.9%;
-    --secondary-foreground: 240 5.9% 10%;
-    --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
-    --accent: 240 4.8% 95.9%;
-    --accent-foreground: 240 5.9% 10%;
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
-    --ring: 240 5.9% 10%;
-    --radius: 0.5rem;
+    --surface: 240 5% 96%;
+    --surface-foreground: 240 10% 3.9%;
+    --elevated: 0 0% 100%;
+    --elevated-foreground: 240 10% 3.9%;
+    --primary: 84.8 85.2% 34.5%;
+    --primary-foreground: 240 10% 3.9%;
+    --primary-ink: 85.9 78.4% 27.3%;
+    --highlight: 85.9 78.4% 27.3%;
+    --secondary: 240 5% 96%;
+    --secondary-foreground: 240 10% 3.9%;
+    --muted: 240 5% 96%;
+    --muted-foreground: 240 4% 42%;
+    --accent: 240 5% 94%;
+    --accent-foreground: 240 10% 3.9%;
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 240 10% 3.9%;
+    --success: 142.1 70.6% 45.3%;
+    --success-foreground: 240 10% 3.9%;
+    --warning: 37.7 92.1% 50.2%;
+    --warning-foreground: 240 10% 3.9%;
+    --critical: 0 84.2% 60.2%;
+    --critical-foreground: 240 10% 3.9%;
+    --info: 217.2 91.2% 59.8%;
+    --info-foreground: 240 10% 3.9%;
+    --success-ink: 142.4 71.8% 29.2%;
+    --warning-ink: 26 90.5% 37.1%;
+    --critical-ink: 0 73.7% 41.8%;
+    --info-ink: 224.3 76.3% 48%;
+    --ai: 86.2 69% 22.7%;
+    --ai-foreground: 0 0% 100%;
+    --border: 240 5.9% 88%;
+    --input: 240 5.9% 82%;
+    --ring: 84.8 85.2% 34.5%;
+    --panel-border: rgba(24, 24, 27, 0.10);
+    --shadow-panel:
+      0 1px 2px rgba(15, 23, 42, 0.04),
+      0 12px 32px -20px rgba(15, 23, 42, 0.16),
+      0 1px 0 rgba(255, 255, 255, 0.9) inset;
+    --shadow-modal:
+      0 24px 60px -24px rgba(15, 23, 42, 0.24),
+      0 4px 12px rgba(15, 23, 42, 0.06);
+    --shadow-tooltip: 0 12px 32px -18px rgba(15, 23, 42, 0.22);
+    --radius: 0.75rem;
+  }
+
+  /* Dark theme — Obsidian & Acid Lime. */
+  .dark {
+    --background: 0 0% 0%;
+    --foreground: 0 0% 98%;
+    --card: 240 10% 3.9%;
+    --card-foreground: 0 0% 98%;
+    --popover: 0 0% 6.7%;
+    --popover-foreground: 0 0% 98%;
+    --surface: 0 0% 6.7%;
+    --surface-foreground: 0 0% 98%;
+    --elevated: 0 0% 6.7%;
+    --elevated-foreground: 0 0% 98%;
+    --primary: 82.7 78% 55.5%;
+    --primary-foreground: 240 10% 3.9%;
+    --primary-ink: 82.7 78% 55.5%;
+    --highlight: 80.9 88.5% 79.6%;
+    --secondary: 0 0% 9%;
+    --secondary-foreground: 0 0% 98%;
+    --muted: 0 0% 6.7%;
+    --muted-foreground: 240 5% 64.9%;
+    --accent: 0 0% 9%;
+    --accent-foreground: 0 0% 98%;
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 240 10% 3.9%;
+    --success: 142.1 70.6% 45.3%;
+    --success-foreground: 240 10% 3.9%;
+    --warning: 37.7 92.1% 50.2%;
+    --warning-foreground: 240 10% 3.9%;
+    --critical: 0 84.2% 60.2%;
+    --critical-foreground: 240 10% 3.9%;
+    --info: 217.2 91.2% 59.8%;
+    --info-foreground: 240 10% 3.9%;
+    --success-ink: 142.1 70.6% 45.3%;
+    --warning-ink: 37.7 92.1% 50.2%;
+    --critical-ink: 0 84.2% 60.2%;
+    --info-ink: 217.2 91.2% 59.8%;
+    --ai: 0 0% 98%;
+    --ai-foreground: 240 10% 3.9%;
+    --border: 240 5% 12%;
+    --input: 240 5% 17%;
+    --ring: 82.7 78% 55.5%;
+    --panel-border: rgba(255, 255, 255, 0.08);
+    --shadow-panel:
+      0 1px 0 0 hsl(var(--foreground) / 0.04) inset,
+      0 24px 70px -40px rgba(0, 0, 0, 0.9);
+    --shadow-modal: 0 24px 60px -24px rgba(0, 0, 0, 0.9);
+    --shadow-tooltip: 0 20px 50px -30px rgba(0, 0, 0, 0.9);
+  }
+
+  /* Midnight Violet — light variant. Semantic status tokens inherit unchanged. */
+  html[data-theme="midnight-violet"] {
+    --background: 258 40% 99%;
+    --foreground: 258 25% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 258 25% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 258 25% 12%;
+    --surface: 258 30% 96%;
+    --surface-foreground: 258 25% 12%;
+    --elevated: 0 0% 100%;
+    --elevated-foreground: 258 25% 12%;
+    --primary: 262 83% 47%;
+    --primary-foreground: 0 0% 100%;
+    --primary-ink: 262 83% 38%;
+    --highlight: 262 83% 38%;
+    --secondary: 258 30% 96%;
+    --secondary-foreground: 258 25% 12%;
+    --muted: 258 30% 96%;
+    --muted-foreground: 258 12% 40%;
+    --accent: 258 30% 94%;
+    --accent-foreground: 258 25% 12%;
+    --ai: 262 83% 47%;
+    --ai-foreground: 0 0% 100%;
+    --border: 258 18% 88%;
+    --input: 258 18% 84%;
+    --ring: 262 83% 47%;
+  }
+
+  /* Midnight Violet — dark variant. */
+  html.dark[data-theme="midnight-violet"] {
+    --background: 230 28% 5%;
+    --foreground: 255 30% 94%;
+    --card: 230 24% 8%;
+    --card-foreground: 255 30% 94%;
+    --popover: 230 24% 10%;
+    --popover-foreground: 255 30% 94%;
+    --surface: 230 22% 11%;
+    --surface-foreground: 255 30% 94%;
+    --elevated: 230 22% 12%;
+    --elevated-foreground: 255 30% 94%;
+    --primary: 258 90% 70%;
+    --primary-foreground: 258 45% 10%;
+    --primary-ink: 258 90% 70%;
+    --highlight: 258 90% 86%;
+    --secondary: 230 18% 15%;
+    --secondary-foreground: 255 24% 90%;
+    --muted: 230 16% 13%;
+    --muted-foreground: 250 12% 66%;
+    --accent: 230 18% 15%;
+    --accent-foreground: 255 24% 94%;
+    --ai: 258 92% 74%;
+    --ai-foreground: 258 50% 10%;
+    --border: 240 18% 17%;
+    --input: 240 18% 20%;
+    --ring: 258 90% 70%;
+  }
+
+  /* Cobalt Command — light variant (also used by Follow System in light mode). */
+  html[data-theme="cobalt-command"],
+  html[data-theme="system"] {
+    --background: 214 60% 98%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --surface: 214 40% 96%;
+    --surface-foreground: 222 47% 11%;
+    --elevated: 0 0% 100%;
+    --elevated-foreground: 222 47% 11%;
+    --primary: 200 88% 28%;
+    --primary-foreground: 0 0% 100%;
+    --primary-ink: 200 88% 22%;
+    --highlight: 200 88% 22%;
+    --secondary: 214 40% 96%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 214 40% 96%;
+    --muted-foreground: 215 16% 42%;
+    --accent: 214 40% 93%;
+    --accent-foreground: 222 47% 11%;
+    --ai: 200 90% 30%;
+    --ai-foreground: 0 0% 100%;
+    --border: 214 30% 88%;
+    --input: 214 30% 84%;
+    --ring: 200 88% 28%;
+  }
+
+  /* Cobalt Command — dark variant (also used by Follow System in dark mode). */
+  html.dark[data-theme="cobalt-command"],
+  html.dark[data-theme="system"] {
+    --background: 222 50% 5%;
+    --foreground: 210 40% 98%;
+    --card: 220 40% 8%;
+    --card-foreground: 210 40% 98%;
+    --popover: 220 38% 10%;
+    --popover-foreground: 210 40% 98%;
+    --surface: 220 38% 11%;
+    --surface-foreground: 210 40% 98%;
+    --elevated: 220 38% 12%;
+    --elevated-foreground: 210 40% 98%;
+    --primary: 199 95% 60%;
+    --primary-foreground: 215 50% 8%;
+    --primary-ink: 199 95% 60%;
+    --highlight: 199 95% 78%;
+    --secondary: 220 30% 15%;
+    --secondary-foreground: 210 35% 92%;
+    --muted: 220 30% 13%;
+    --muted-foreground: 215 18% 65%;
+    --accent: 220 30% 15%;
+    --accent-foreground: 210 35% 94%;
+    --ai: 187 92% 80%;
+    --ai-foreground: 215 50% 8%;
+    --border: 220 25% 18%;
+    --input: 220 25% 22%;
+    --ring: 199 95% 60%;
   }
 
   * {
@@ -32,19 +229,145 @@
 
   html {
     @apply antialiased;
+    color-scheme: dark;
+  }
+
+  html:not(.dark) {
+    color-scheme: light;
   }
 
   body {
     @apply bg-background text-foreground;
+    text-rendering: optimizeLegibility;
     font-feature-settings:
       "cv02" 1,
       "cv03" 1,
       "cv04" 1,
       "cv11" 1;
+    background-attachment: fixed;
+  }
+
+  .dark body {
+    background-image:
+      radial-gradient(
+        circle at 12% -8%,
+        hsl(var(--primary) / 0.08),
+        transparent 32%
+      ),
+      radial-gradient(
+        circle at 88% -12%,
+        hsl(var(--primary) / 0.035),
+        transparent 30%
+      );
+  }
+
+  html:not(.dark) body {
+    background-image:
+      radial-gradient(
+        circle at 10% -8%,
+        hsl(var(--primary) / 0.05),
+        transparent 32%
+      ),
+      radial-gradient(
+        circle at 92% 0%,
+        hsl(var(--primary) / 0.022),
+        transparent 28%
+      );
   }
 
   ::selection {
-    @apply bg-foreground text-background;
+    background: hsl(var(--primary) / 0.35);
+    color: hsl(var(--foreground));
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: hsl(var(--border));
+    border: 3px solid transparent;
+    background-clip: content-box;
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: hsl(var(--muted-foreground) / 0.5);
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-2xl border bg-card/90 shadow-panel backdrop-blur-sm;
+    border-color: var(--panel-border);
+  }
+
+  .panel-elevated {
+    @apply rounded-2xl border bg-elevated/90 shadow-panel;
+    border-color: var(--panel-border);
+  }
+
+  .mono-label {
+    @apply font-mono text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground;
+  }
+
+  .eyebrow {
+    @apply text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground;
+  }
+
+  .metric-value {
+    @apply text-[32px] font-semibold leading-none tracking-[-0.03em] tabular-nums;
+  }
+
+  .focus-ring {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background;
+  }
+
+  .live-dot {
+    @apply relative inline-flex h-1.5 w-1.5 rounded-full bg-success;
+  }
+
+  .live-dot::after {
+    content: "";
+    @apply absolute inset-0 rounded-full bg-success;
+    animation: live-pulse 2s ease-out infinite;
+  }
+
+  .bg-grid {
+    background-image:
+      linear-gradient(to right, hsl(var(--border) / 0.28) 1px, transparent 1px),
+      linear-gradient(to bottom, hsl(var(--border) / 0.28) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+
+  .bg-dots {
+    background-image: radial-gradient(
+      hsl(var(--border) / 0.7) 0.7px,
+      transparent 0.7px
+    );
+    background-size: 16px 16px;
+  }
+
+  .text-gradient {
+    @apply bg-gradient-to-br from-foreground via-foreground to-muted-foreground bg-clip-text text-transparent;
+  }
+
+  .opsflow-wordmark-ai {
+    background-image: linear-gradient(110deg, #22d3ee 0%, #3b82f6 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  html:not(.dark) .opsflow-wordmark-ai {
+    background-image: linear-gradient(110deg, #0e7490 0%, #1d4ed8 100%);
   }
 }
 
@@ -57,8 +380,208 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  .surface-hover {
+    @apply transition-colors duration-150 hover:bg-accent/40;
+  }
+
+  .animate-fade-in {
+    animation: fade-in 180ms ease-out;
+  }
+
+  .animate-slide-up {
+    animation: slide-up 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .animate-scale-in {
+    animation: scale-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .auth-grid {
+    animation: auth-grid-drift 32s linear infinite;
+  }
+
+  .auth-orb {
+    animation: auth-orb-float 18s ease-in-out infinite alternate;
+    will-change: transform, opacity;
+  }
+
+  .auth-orb-highlight {
+    animation-duration: 23s;
+    animation-direction: alternate-reverse;
+  }
+
+  .auth-brand {
+    animation: auth-brand-glow 6s ease-in-out infinite alternate;
+  }
+
+  .auth-reveal {
+    animation: auth-rise 700ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+}
+
+@layer components {
+  .auth-layout input {
+    caret-color: hsl(var(--primary));
+    transition:
+      border-color 180ms ease,
+      box-shadow 220ms ease,
+      background-color 180ms ease;
+  }
+
+  .auth-layout button[type="submit"]:not(:disabled) {
+    transition:
+      box-shadow 220ms ease,
+      transform 180ms ease,
+      background-color 180ms ease;
+  }
+
+  .auth-layout button[type="submit"]:not(:disabled):hover {
+    box-shadow: 0 0 22px hsl(var(--primary) / 0.26);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes live-pulse {
+  0% {
+    opacity: 0.8;
+    transform: scale(1);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+@keyframes auth-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes auth-grid-drift {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 28px -28px;
+  }
+}
+
+@keyframes auth-orb-float {
+  from {
+    opacity: 0.72;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(22px, -18px, 0) scale(1.08);
+  }
+}
+
+@keyframes auth-brand-glow {
+  from {
+    filter: drop-shadow(0 0 0 transparent);
+  }
+  to {
+    filter: drop-shadow(0 0 12px hsl(var(--primary) / 0.22));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .auth-grid,
+  .auth-orb,
+  .auth-brand {
+    animation: none;
+  }
+
+  .auth-reveal {
+    opacity: 1;
+    transform: none;
+    animation: none;
+  }
 }
 
 #root {
   min-height: 100vh;
+}
+
+/*
+ * AA contrast guard for light mode:
+ * semantic status tokens stay exact for dots, borders, and fills. Where those
+ * colors are used as text on light surfaces, use the darker same-hue ink.
+ */
+html:not(.dark) [class~="text-primary"],
+html:not(.dark) [class*="text-primary/"],
+html:not(.dark) [class*="hover:text-primary"]:hover {
+  color: hsl(var(--primary-ink));
+}
+
+html:not(.dark) [class~="text-success"],
+html:not(.dark) [class*="text-success/"] {
+  color: hsl(var(--success-ink));
+}
+
+html:not(.dark) [class~="text-warning"],
+html:not(.dark) [class*="text-warning/"] {
+  color: hsl(var(--warning-ink));
+}
+
+html:not(.dark) [class~="text-critical"],
+html:not(.dark) [class*="text-critical/"],
+html:not(.dark) [class~="text-destructive"] {
+  color: hsl(var(--critical-ink));
+}
+
+html:not(.dark) [class~="text-info"],
+html:not(.dark) [class*="text-info/"] {
+  color: hsl(var(--info-ink));
 }

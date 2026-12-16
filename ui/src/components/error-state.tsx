@@ -16,8 +16,8 @@ export function ErrorState({
 }: ErrorStateProps) {
   return (
     <Card className="flex flex-col items-start gap-3 p-5">
-      <div className="flex h-8 w-8 items-center justify-center rounded-md border bg-muted/40">
-        <AlertTriangle className="h-4 w-4 text-muted-foreground" />
+      <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-critical/20 bg-critical/10">
+        <AlertTriangle className="h-4 w-4 text-critical" />
       </div>
       <div>
         <p className="text-sm font-medium">{title}</p>

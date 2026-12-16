@@ -1,4 +1,13 @@
 import { Badge, type BadgeProps } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+
+const severityDot: Record<string, string> = {
+  critical: "bg-critical",
+  high: "bg-warning",
+  medium: "bg-warning/70",
+  low: "bg-info",
+  info: "bg-muted-foreground/60",
+};
 
 export function severityVariant(severity: string): BadgeProps["variant"] {
   switch (severity.toLowerCase()) {
@@ -7,7 +16,9 @@ export function severityVariant(severity: string): BadgeProps["variant"] {
     case "high":
       return "warning";
     case "medium":
-      return "secondary";
+      return "warning";
+    case "low":
+      return "info";
     default:
       return "outline";
   }
@@ -17,16 +28,19 @@ export function statusVariant(status: string): BadgeProps["variant"] {
   switch (status) {
     case "resolved":
       return "success";
-    case "regressed":
+    case "resurfaced":
     case "rejected":
     case "ci_failed":
       return "danger";
+    case "awaiting_routing":
     case "awaiting_approval":
     case "awaiting_review":
     case "verifying":
       return "warning";
     case "analysis_only":
       return "outline";
+    case "merged":
+      return "info";
     default:
       return "secondary";
   }
@@ -69,8 +83,13 @@ export function humanize(value: string | null | undefined): string {
 }
 
 export function SeverityBadge({ severity }: { severity: string }) {
+  const key = severity.toLowerCase();
   return (
-    <Badge variant={severityVariant(severity)}>
+    <Badge variant={severityVariant(severity)} className="capitalize">
+      <span
+        className={cn("h-1.5 w-1.5 rounded-full", severityDot[key] ?? "bg-muted-foreground/60")}
+        aria-hidden
+      />
       {humanize(severity)}
     </Badge>
   );
@@ -78,6 +97,47 @@ export function SeverityBadge({ severity }: { severity: string }) {
 
 export function StatusBadge({ status }: { status: string }) {
   return <Badge variant={statusVariant(status)}>{humanize(status)}</Badge>;
+}
+
+const routingSourceLabels: Record<string, string> = {
+  exact_match: "Exact match",
+  environment_match: "Environment match",
+  fallback: "Fallback",
+  unmapped: "Unmapped",
+};
+
+export function routingSourceLabel(source: string | null | undefined): string {
+  if (!source) return "Not recorded";
+  return routingSourceLabels[source] ?? humanize(source);
+}
+
+export function routingSourceVariant(
+  source: string | null | undefined,
+): BadgeProps["variant"] {
+  switch (source) {
+    case "exact_match":
+      return "success";
+    case "environment_match":
+      return "info";
+    case "fallback":
+      return "warning";
+    case "unmapped":
+      return "danger";
+    default:
+      return "outline";
+  }
+}
+
+export function RoutingSourceBadge({
+  source,
+}: {
+  source: string | null | undefined;
+}) {
+  return (
+    <Badge variant={routingSourceVariant(source)}>
+      {routingSourceLabel(source)}
+    </Badge>
+  );
 }
 
 export function FixStatusBadge({
@@ -89,7 +149,15 @@ export function FixStatusBadge({
 }) {
   if (ciStatus) {
     return (
-      <Badge variant={ciStatus === "passed" ? "success" : ciStatus === "failed" ? "danger" : "warning"}>
+      <Badge
+        variant={
+          ciStatus === "passed"
+            ? "success"
+            : ciStatus === "failed"
+              ? "danger"
+              : "warning"
+        }
+      >
         CI {humanize(ciStatus).toLowerCase()}
       </Badge>
     );
@@ -100,11 +168,13 @@ export function FixStatusBadge({
 export function OccurrencesBadge({ count }: { count: number }) {
   if (count <= 1) {
     return (
-      <span className="text-[11px] tabular-nums text-muted-foreground">{count}</span>
+      <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+        {count}
+      </span>
     );
   }
   return (
-    <Badge variant="secondary" title={`Same fingerprint observed ${count} times`}>
+    <Badge variant="secondary" title={`Fingerprint observed ${count} times`}>
       {count}×
     </Badge>
   );

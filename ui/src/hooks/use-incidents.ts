@@ -6,16 +6,19 @@ import type { IncidentListResponse } from "@/types/api";
 export type IncidentFilters = {
   tenantId?: string;
   service?: string;
-  status?: string;
+  statuses?: string[];
   severity?: string;
   search?: string;
+  limit?: number;
 };
 
 function buildQuery(filters: IncidentFilters, cursor: string | null): string {
-  const params = new URLSearchParams({ limit: "25" });
+  const params = new URLSearchParams({ limit: String(filters.limit ?? 25) });
   if (filters.tenantId) params.set("tenant_id", filters.tenantId);
   if (filters.service) params.set("service", filters.service);
-  if (filters.status) params.append("status", filters.status);
+  for (const status of filters.statuses ?? []) {
+    params.append("status", status);
+  }
   if (filters.severity) params.append("severity", filters.severity);
   if (filters.search?.trim()) params.set("q", filters.search.trim());
   if (cursor) params.set("cursor", cursor);

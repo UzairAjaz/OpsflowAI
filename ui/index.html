@@ -1,10 +1,39 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark" data-theme="cobalt-command">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#fafafa" />
+    <meta name="theme-color" content="#050914" />
+    <link rel="icon" type="image/svg+xml" href="/opsflow-mark.svg" />
     <title>OpsFlow AI</title>
+    <script>
+      (function () {
+        try {
+          var valid = [
+            "obsidian-lime",
+            "midnight-violet",
+            "cobalt-command",
+            "system",
+          ];
+          var preset = localStorage.getItem("opsflow-theme-preset") || "cobalt-command";
+          if (valid.indexOf(preset) === -1) preset = "cobalt-command";
+          var mode =
+            localStorage.getItem("opsflow-theme") === "light" ? "light" : "dark";
+          if (preset === "system") {
+            mode =
+              window.matchMedia &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light";
+          }
+          document.documentElement.dataset.theme = preset;
+          document.documentElement.classList.toggle("dark", mode === "dark");
+          document.documentElement.style.colorScheme = mode;
+        } catch (e) {
+          /* ignore */
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

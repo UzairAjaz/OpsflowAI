@@ -9,7 +9,14 @@ type EmptyStateProps = {
   description: string;
   action?: ReactNode;
   className?: string;
+  tone?: "neutral" | "positive" | "warning";
 };
+
+const toneStyles = {
+  neutral: "border-border bg-surface/60 text-muted-foreground",
+  positive: "border-success/25 bg-success/10 text-success",
+  warning: "border-warning/25 bg-warning/10 text-warning",
+} as const;
 
 export function EmptyState({
   icon: Icon,
@@ -17,22 +24,28 @@ export function EmptyState({
   description,
   action,
   className,
+  tone = "neutral",
 }: EmptyStateProps) {
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center rounded-lg border border-dashed px-6 py-12 text-center",
+        "flex flex-col items-center justify-center rounded-xl border border-dashed border-border/80 px-6 py-14 text-center",
         className,
       )}
     >
-      <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-md border bg-card">
-        <Icon className="h-4 w-4 text-muted-foreground" />
+      <div
+        className={cn(
+          "mb-4 flex h-11 w-11 items-center justify-center rounded-full border",
+          toneStyles[tone],
+        )}
+      >
+        <Icon className="h-5 w-5" strokeWidth={1.75} />
       </div>
-      <h3 className="text-sm font-medium">{title}</h3>
-      <p className="mt-1 max-w-sm text-xs leading-5 text-muted-foreground">
+      <h3 className="text-sm font-medium tracking-tight">{title}</h3>
+      <p className="mt-1.5 max-w-sm text-xs leading-5 text-muted-foreground">
         {description}
       </p>
-      {action ? <div className="mt-4">{action}</div> : null}
+      {action ? <div className="mt-5">{action}</div> : null}
     </div>
   );
 }

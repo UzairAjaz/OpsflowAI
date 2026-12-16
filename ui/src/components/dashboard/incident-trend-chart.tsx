@@ -1,6 +1,6 @@
 import {
-  Bar,
-  BarChart,
+  Area,
+  AreaChart,
   CartesianGrid,
   ResponsiveContainer,
   Tooltip,
@@ -14,15 +14,15 @@ import { formatShortDate } from "@/lib/format";
 import type { TrendPoint } from "@/types/api";
 
 const colors = {
-  open: "#71717a",
-  resolved: "#16a34a",
-  regressed: "#dc2626",
+  open: "hsl(var(--info))",
+  resolved: "hsl(var(--success))",
+  resurfaced: "hsl(var(--critical))",
 };
 
 const legend = [
   { key: "open", label: "Open", color: colors.open },
   { key: "resolved", label: "Resolved", color: colors.resolved },
-  { key: "regressed", label: "Regressed", color: colors.regressed },
+  { key: "resurfaced", label: "Resurfaced", color: colors.resurfaced },
 ] as const;
 
 type IncidentTrendChartProps = {
@@ -34,17 +34,17 @@ export function IncidentTrendChart({ data, loading = false }: IncidentTrendChart
   const empty = !loading && data.every((point) => point.total === 0);
 
   return (
-    <Card className="flex h-full flex-col">
+    <Card className="flex h-full flex-col overflow-hidden">
       <CardHeader className="flex-row items-start justify-between space-y-0">
         <div>
-          <CardTitle>Incident trend</CardTitle>
-          <p className="mt-1 text-xs text-muted-foreground">Last 7 days</p>
+          <CardTitle>Incident volume</CardTitle>
+          <p className="mt-1 text-[11px] text-muted-foreground">Last 7 days</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {legend.map((item) => (
             <span
               key={item.key}
-              className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground"
+              className="inline-flex items-center gap-1.5 text-[10px] text-muted-foreground"
             >
               <span
                 className="h-1.5 w-1.5 rounded-full"
@@ -57,24 +57,56 @@ export function IncidentTrendChart({ data, loading = false }: IncidentTrendChart
       </CardHeader>
       <CardContent className="flex-1 pt-1">
         {loading ? (
-          <div className="space-y-3">
-            <Skeleton className="h-[240px] w-full" />
-          </div>
+          <Skeleton className="h-[270px] w-full" />
         ) : (
-          <div className="relative h-[250px] w-full">
+          <div className="relative h-[270px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data} margin={{ top: 8, right: 4, left: -16, bottom: 0 }}>
+              <AreaChart
+                data={data}
+                margin={{ top: 8, right: 8, left: -18, bottom: 0 }}
+              >
+                <defs>
+                  <linearGradient id="fill-open" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={colors.open} stopOpacity={0.28} />
+                    <stop offset="100%" stopColor={colors.open} stopOpacity={0.01} />
+                  </linearGradient>
+                  <linearGradient id="fill-resolved" x1="0" y1="0" x2="0" y2="1">
+                    <stop
+                      offset="0%"
+                      stopColor={colors.resolved}
+                      stopOpacity={0.24}
+                    />
+                    <stop
+                      offset="100%"
+                      stopColor={colors.resolved}
+                      stopOpacity={0.01}
+                    />
+                  </linearGradient>
+                  <linearGradient id="fill-resurfaced" x1="0" y1="0" x2="0" y2="1">
+                    <stop
+                      offset="0%"
+                      stopColor={colors.resurfaced}
+                      stopOpacity={0.22}
+                    />
+                    <stop
+                      offset="100%"
+                      stopColor={colors.resurfaced}
+                      stopOpacity={0.01}
+                    />
+                  </linearGradient>
+                </defs>
                 <CartesianGrid
-                  strokeDasharray="3 3"
+                  strokeDasharray="3 6"
                   vertical={false}
                   stroke="hsl(var(--border))"
+                  opacity={0.65}
                 />
                 <XAxis
                   dataKey="date"
                   tickFormatter={formatShortDate}
                   tickLine={false}
                   axisLine={false}
-                  tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+                  tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
                   dy={8}
                 />
                 <YAxis
@@ -82,45 +114,52 @@ export function IncidentTrendChart({ data, loading = false }: IncidentTrendChart
                   tickLine={false}
                   axisLine={false}
                   width={36}
-                  tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+                  tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
                 />
                 <Tooltip
-                  cursor={{ fill: "hsl(var(--muted))", opacity: 0.45 }}
+                  cursor={{ stroke: "hsl(var(--border))", strokeWidth: 1 }}
                   contentStyle={{
-                    borderRadius: 8,
+                    borderRadius: 12,
                     border: "1px solid hsl(var(--border))",
-                    boxShadow: "none",
+                    boxShadow: "var(--shadow-tooltip)",
                     fontSize: 12,
                     background: "hsl(var(--card))",
+                    color: "hsl(var(--foreground))",
                   }}
                   labelFormatter={(value) => formatShortDate(String(value))}
                 />
-                <Bar
+                <Area
+                  type="monotone"
                   dataKey="open"
                   name="Open"
-                  stackId="status"
-                  fill={colors.open}
-                  radius={[0, 0, 0, 0]}
+                  stroke={colors.open}
+                  strokeWidth={1.6}
+                  fill="url(#fill-open)"
+                  activeDot={{ r: 3, strokeWidth: 0 }}
                 />
-                <Bar
+                <Area
+                  type="monotone"
                   dataKey="resolved"
                   name="Resolved"
-                  stackId="status"
-                  fill={colors.resolved}
-                  radius={[0, 0, 0, 0]}
+                  stroke={colors.resolved}
+                  strokeWidth={1.6}
+                  fill="url(#fill-resolved)"
+                  activeDot={{ r: 3, strokeWidth: 0 }}
                 />
-                <Bar
-                  dataKey="regressed"
-                  name="Regressed"
-                  stackId="status"
-                  fill={colors.regressed}
-                  radius={[2, 2, 0, 0]}
+                <Area
+                  type="monotone"
+                  dataKey="resurfaced"
+                  name="Resurfaced"
+                  stroke={colors.resurfaced}
+                  strokeWidth={1.6}
+                  fill="url(#fill-resurfaced)"
+                  activeDot={{ r: 3, strokeWidth: 0 }}
                 />
-              </BarChart>
+              </AreaChart>
             </ResponsiveContainer>
             {empty ? (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <p className="rounded-md border bg-card/95 px-3 py-2 text-xs text-muted-foreground">
+                <p className="rounded-lg border border-border/70 bg-card/90 px-3 py-2 text-xs text-muted-foreground">
                   No incidents in the last 7 days
                 </p>
               </div>

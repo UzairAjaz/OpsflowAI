@@ -1,6 +1,5 @@
 import { ShieldAlert, ShieldCheck } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import {
@@ -14,11 +13,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { KillSwitchDialog } from "@/components/settings/kill-switch-dialog";
 import { useUpdateGlobalKillSwitch } from "@/hooks/use-kill-switch";
+import { notifyError, notifySuccess } from "@/lib/toast";
 import type { KillSwitchState } from "@/types/api";
 
 type GlobalKillSwitchCardProps = {
   state: KillSwitchState | undefined;
   loading?: boolean;
+  canManage: boolean;
 };
 
 function StatusBadge({ state }: { state: KillSwitchState }) {
@@ -34,6 +35,7 @@ function StatusBadge({ state }: { state: KillSwitchState }) {
 export function GlobalKillSwitchCard({
   state,
   loading = false,
+  canManage,
 }: GlobalKillSwitchCardProps) {
   const update = useUpdateGlobalKillSwitch();
   const [targetEnabled, setTargetEnabled] = useState<boolean | null>(null);
@@ -43,13 +45,13 @@ export function GlobalKillSwitchCard({
     if (targetEnabled === null) return;
     try {
       await update.mutateAsync({ enabled: targetEnabled, reason });
-      toast.success(
+      notifySuccess(
         targetEnabled
           ? "Automated code fixes enabled."
           : "Automated code fixes paused.",
       );
     } catch (error) {
-      toast.error(
+      notifyError(
         error instanceof Error ? error.message : "Could not update the kill switch.",
       );
       throw error;
@@ -79,9 +81,9 @@ export function GlobalKillSwitchCard({
           <div>
             <CardTitle className="flex items-center gap-2">
               {state.global_effective ? (
-                <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                <ShieldCheck className="h-4 w-4 text-success" />
               ) : (
-                <ShieldAlert className="h-4 w-4 text-amber-600" />
+                <ShieldAlert className="h-4 w-4 text-warning" />
               )}
               Global kill switch
             </CardTitle>
@@ -112,12 +114,18 @@ export function GlobalKillSwitchCard({
                   Persistent setting for every project.
                 </p>
               </div>
-              <Switch
-                checked={state.global_enabled}
-                disabled={!state.environment_enabled || update.isPending}
-                onCheckedChange={(checked) => setTargetEnabled(checked)}
-                aria-label="Toggle global code fixes"
-              />
+              {canManage ? (
+                <Switch
+                  checked={state.global_enabled}
+                  disabled={!state.environment_enabled || update.isPending}
+                  onCheckedChange={(checked) => setTargetEnabled(checked)}
+                  aria-label="Toggle global code fixes"
+                />
+              ) : (
+                <Badge variant={state.global_enabled ? "success" : "warning"}>
+                  {state.global_enabled ? "Enabled" : "Paused"}
+                </Badge>
+              )}
             </div>
 
             <div className="flex items-center justify-between gap-4 p-3">
@@ -134,21 +142,21 @@ export function GlobalKillSwitchCard({
           </div>
 
           {!state.environment_enabled ? (
-            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+            <p className="rounded-lg border border-warning/20 bg-warning/10 px-3 py-2 text-[11px] text-warning">
               The environment master switch is off. Update CODE_FIX_ENABLED and
               restart the API before enabling the global switch.
             </p>
           ) : null}
 
           {state.environment_enabled && !state.global_effective ? (
-            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+            <p className="rounded-lg border border-warning/20 bg-warning/10 px-3 py-2 text-[11px] text-warning">
               New incidents will be stored analysis-only. No patches or Draft PRs
               will be created.
             </p>
           ) : null}
 
           {state.analysis_only ? (
-            <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+            <p className="rounded-lg border border-warning/20 bg-warning/10 px-3 py-2 text-[11px] text-warning">
               Analysis-only mode is active. Clear CODE_FIX_ANALYSIS_ONLY to allow
               Draft PR creation.
             </p>
@@ -156,22 +164,28 @@ export function GlobalKillSwitchCard({
         </CardContent>
       </Card>
 
-      <KillSwitchDialog
-        open={targetEnabled !== null}
-        onOpenChange={(open) => {
-          if (!open) setTargetEnabled(null);
-        }}
-        title={enabling ? "Enable automated code fixes?" : "Pause automated code fixes?"}
-        description={
-          enabling
-            ? "OpsFlow will resume generating patches and Draft PRs for every enabled project."
-            : "Alert ingestion continues, but new incidents will be stored analysis-only until code fixes are enabled again."
-        }
-        actionLabel={enabling ? "Enable code fixes" : "Pause code fixes"}
-        destructive={!enabling}
-        pending={update.isPending}
-        onConfirm={handleConfirm}
-      />
+      {canManage ? (
+        <KillSwitchDialog
+          open={targetEnabled !== null}
+          onOpenChange={(open) => {
+            if (!open) setTargetEnabled(null);
+          }}
+          title={
+            enabling
+              ? "Enable automated code fixes?"
+              : "Pause automated code fixes?"
+          }
+          description={
+            enabling
+              ? "OpsFlow will resume generating patches and Draft PRs for every enabled project."
+              : "Alert ingestion continues, but new incidents will be stored analysis-only until code fixes are enabled again."
+          }
+          actionLabel={enabling ? "Enable code fixes" : "Pause code fixes"}
+          destructive={!enabling}
+          pending={update.isPending}
+          onConfirm={handleConfirm}
+        />
+      ) : null}
     </>
   );
 }

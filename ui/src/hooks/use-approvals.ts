@@ -34,14 +34,17 @@ export function useApprovalDecision() {
       threadId,
       approved,
       approver,
+      reason,
     }: {
       threadId: string;
       approved: boolean;
       approver: string;
+      reason?: string;
     }) =>
       api.post<ApprovalDecisionResponse>(`/api/v1/approvals/${threadId}`, {
         approved,
         approver,
+        reason: reason?.trim() || null,
       }),
     onSuccess: (_data, variables) =>
       invalidateApprovalQueries(queryClient, variables.threadId),

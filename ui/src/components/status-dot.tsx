@@ -1,10 +1,10 @@
 import { cn } from "@/lib/utils";
 
 const statusStyles: Record<string, string> = {
-  ok: "bg-emerald-500",
-  degraded: "bg-amber-500",
-  down: "bg-red-500",
-  unknown: "bg-zinc-400",
+  ok: "bg-success",
+  degraded: "bg-warning",
+  down: "bg-critical",
+  unknown: "bg-muted-foreground/60",
 };
 
 const statusLabels: Record<string, string> = {
@@ -25,7 +25,10 @@ export function StatusDot({ status, showLabel = false, className }: StatusDotPro
   return (
     <span className={cn("inline-flex items-center gap-1.5", className)}>
       <span
-        className={cn("h-1.5 w-1.5 rounded-full", statusStyles[normalized])}
+        className={cn(
+          "h-1.5 w-1.5 rounded-full shadow-[0_0_8px_currentColor]",
+          statusStyles[normalized],
+        )}
         aria-hidden
       />
       {showLabel ? (

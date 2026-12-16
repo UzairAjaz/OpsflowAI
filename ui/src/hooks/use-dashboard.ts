@@ -1,7 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
-import type { DashboardSummary, TrendPoint } from "@/types/api";
+import type {
+  DashboardSummary,
+  IncidentListResponse,
+  TrendPoint,
+} from "@/types/api";
 
 export function useDashboardSummary() {
   return useQuery({
@@ -16,5 +20,13 @@ export function useDashboardTrend(days = 7) {
     queryKey: ["dashboard-trend", days],
     queryFn: () => api.get<TrendPoint[]>(`/api/v1/dashboard/trend?days=${days}`),
     refetchInterval: 60_000,
+  });
+}
+
+export function useRecentIncidents(limit = 6) {
+  return useQuery({
+    queryKey: ["incidents", "recent", limit],
+    queryFn: () => api.get<IncidentListResponse>(`/api/v1/incidents?limit=${limit}`),
+    refetchInterval: 20_000,
   });
 }

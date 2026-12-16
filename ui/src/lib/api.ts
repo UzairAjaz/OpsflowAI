@@ -1,44 +1,36 @@
-const rawBaseUrl = import.meta.env.VITE_API_BASE_URL as string | undefined;
-const API_BASE_URL = (rawBaseUrl || "http://127.0.0.1:8000").replace(/\/$/, "");
+import { API_BASE_URL } from "@/lib/api-config";
+import { ApiError, normalizeDetail } from "@/lib/api-error";
+import {
+  clearAccessToken,
+  getAccessToken,
+  notifyAuthExpired,
+} from "@/lib/auth-store";
+import { refreshSession } from "@/lib/auth-session";
+
 const API_KEY = import.meta.env.VITE_API_KEY as string | undefined;
 
-export class ApiError extends Error {
-  status: number;
-  detail: string;
+const NO_REFRESH_PATHS = [
+  "/api/v1/auth/login",
+  "/api/v1/auth/signup",
+  "/api/v1/auth/refresh",
+  "/api/v1/auth/logout",
+  "/api/v1/auth/switch-tenant",
+];
 
-  constructor(status: number, detail: string) {
-    super(detail);
-    this.name = "ApiError";
-    this.status = status;
-    this.detail = detail;
-  }
-}
-
-function normalizeDetail(value: unknown): string {
-  if (!value) return "Request failed";
-  if (typeof value === "string") return value;
-  if (Array.isArray(value)) {
-    return value
-      .map((item) => {
-        if (typeof item === "string") return item;
-        if (item && typeof item === "object" && "msg" in item) {
-          return String((item as { msg: unknown }).msg);
-        }
-        return JSON.stringify(item);
-      })
-      .join("; ");
-  }
-  if (typeof value === "object" && "detail" in value) {
-    return normalizeDetail((value as { detail: unknown }).detail);
-  }
-  return "Request failed";
-}
-
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(
+  path: string,
+  init?: RequestInit,
+  allowRefresh = true,
+): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set("Accept", "application/json");
   if (init?.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
+  }
+
+  const token = getAccessToken();
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
   }
   if (API_KEY) {
     headers.set("X-API-Key", API_KEY);
@@ -49,13 +41,28 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...init,
       headers,
-      credentials: "omit",
+      credentials: "include",
     });
   } catch {
     throw new ApiError(
       0,
-      `Cannot reach the OpsFlow API at ${API_BASE_URL}. Is it running?`,
+      `Cannot reach the OpsFlow API at ${
+        API_BASE_URL || window.location.origin
+      }. Is it running?`,
     );
+  }
+
+  if (
+    response.status === 401 &&
+    allowRefresh &&
+    !NO_REFRESH_PATHS.some((authPath) => path.startsWith(authPath))
+  ) {
+    const refreshed = await refreshSession();
+    if (refreshed) {
+      return request<T>(path, init, false);
+    }
+    clearAccessToken();
+    notifyAuthExpired();
   }
 
   const text = await response.text();
@@ -85,7 +92,11 @@ export const api = {
     request<T>(path, { method: "POST", body: JSON.stringify(body) }),
   put: <T>(path: string, body: unknown) =>
     request<T>(path, { method: "PUT", body: JSON.stringify(body) }),
-  delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
+  delete: <T>(path: string, body?: unknown) =>
+    request<T>(path, {
+      method: "DELETE",
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
 };
 
-export { API_BASE_URL };
+export { API_BASE_URL, ApiError };
