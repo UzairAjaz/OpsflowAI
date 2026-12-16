@@ -57,7 +57,7 @@ AWS Secrets Manager is intentionally not part of the zero-cost stack and is not 
 - Users sign up and log in through `/api/v1/auth/*`; passwords are hashed with Argon2id.
 - Access tokens are short-lived JWTs. Refresh tokens are opaque, hashed in `refresh_tokens`, rotated on every refresh, and delivered in an HttpOnly cookie.
 - `GET /api/v1/auth/me` is protected by the auth guard; all business routes derive tenant scope from the access token.
-- Tenant-owned tables have PostgreSQL RLS policies in addition to application-level scoping. Production must use a non-owner database role.
+- Tenant-owned tables have PostgreSQL RLS enabled and forced in addition to application-level scoping. The `opsflow_app_user` non-owner role is created by migration; production must connect with a non-owner database role.
 - `POST /api/v1/webhooks/alert` validates an HMAC-SHA256 signature using `WEBHOOK_SECRET` and the `X-Signature` header (`api/security.py`).
 - `TENANT_API_KEYS` can scope machine/API access by tenant and role.
 - `AUTH_DEV_MODE=true` is for local development only. The config validator rejects dev auth in production; set `AUTH_DEV_MODE=false`.

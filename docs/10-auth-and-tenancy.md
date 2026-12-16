@@ -46,16 +46,23 @@ the refresh cookie. It never stores the access token in `localStorage`.
 - Every tenant-owned table carries `tenant_id`.
 - API services derive scope from the authenticated principal, never from a
   request body.
-- PostgreSQL RLS policies are installed on the tenant-owned tables:
-  `repository_mappings`, `project_environment_routes`, `incidents`,
-  `processed_alerts`, `audit_logs`, `rulebooks`, `rulebook_chunks`,
-  `execution_logs`, `fix_outcomes`, `approval_token_uses`, `tenant_settings`.
-- Policies use `app.tenant_id` and `app.is_platform_admin`, set by the API
-  session layer.
-- RLS is enabled but not forced so the local table owner can run migrations and
-  seed scripts. Production must connect with a non-owner application role.
+- PostgreSQL RLS is enabled and forced on 18 tenant-scoped tables:
+  `approval_token_uses`, `audit_logs`, `execution_logs`, `fix_outcomes`,
+  `incidents`, `ingestion_cursors`, `invitations`, `memberships`,
+  `processed_alerts`, `project_credentials`, `project_environment_routes`,
+  `refresh_tokens`, `repository_mappings`, `rulebook_chunks`, `rulebooks`,
+  `tenant_settings`, `tenants`, and `users`.
+- The strict `tenant_isolation` policy supports `app.current_tenant_id`, the
+  legacy `app.tenant_id`, and explicit `app.is_platform_admin`. Every
+  transaction sets all three values; missing context fails closed.
+- The migration creates the non-owner `opsflow_app_user` role (`NOSUPERUSER
+  NOCREATEDB NOCREATEROLE NOBYPASSRLS`) with required grants. Local
+  API/tests still connect as the owner `opsflow` role (which bypasses forced
+  RLS); production must set `DATABASE_URL` to `opsflow_app_user` and rotate
+  the local credential.
 - `tests/check_auth_tenancy.py` verifies cross-tenant project, incident, approval,
-  and settings isolation.
+  and settings isolation. `tests/check_rls_enforcement.py` verifies forced RLS,
+  role privileges, and fail-closed behavior.
 
 ## Tenant-scoped settings
 

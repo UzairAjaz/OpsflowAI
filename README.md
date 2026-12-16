@@ -23,7 +23,7 @@ cache, and LLM run locally.
 | **Phase 1B** — AWS deployment | ✅ COMPLETE | Zero-cost stack in `eu-north-1`; real CloudWatch → Lambda → SQS message verified |
 | **Phase 2A** — SQS ingestion and local state | ✅ COMPLETE | Local consumer, Postgres incidents, Retriva mapping, kill switch |
 | **Phase 2B** — Code-fix vertical slice | ✅ COMPLETE | Ollama patch, validation, Draft PR #4, CI passed |
-| **Phase 3A** — Post-merge verification | ⚠️ CODE COMPLETE | Awaiting PR #4 merge for a live test |
+| **Phase 3A** — Post-merge verification | ✅ COMPLETE | PR #12 merged and verified; live resurface/revert path still to exercise |
 | **Phase 3B** — Draft revert flow | ⚠️ CODE COMPLETE | Implemented; needs a real resurfacing/CI failure to exercise |
 | **Phase 3C** — Gmail notifications | ⚠️ CODE COMPLETE | `SMTP_EMAIL` / `SMTP_APP_PASSWORD` still needed |
 | **Phase 3D** — Hardening | ✅ COMPLETE | Retries, restart script, healthcheck |
