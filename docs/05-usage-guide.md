@@ -143,7 +143,7 @@ Effective code fixing requires all three:
 2. Global switch: **Global code fixes** in the UI (`code_fix.global_enabled`).
 3. Project switch: **Code fixes enabled** on the project profile.
 
-`CODE_FIX_ANALYSIS_ONLY=true` or the UI analysis-only setting still allows analysis and patch generation but blocks branches and PRs. Environment-level settings require an API restart; global and project switches apply immediately.
+`CODE_FIX_ANALYSIS_ONLY=true` or the UI analysis-only setting still allows analysis and patch generation but blocks branches and PRs. Environment-level settings require an API restart; global and project switches apply immediately. The platform-level switch (environment master or platform `code_fix.global_enabled`) is checked at the top of each worker loop before tenant data is fetched; when active, workers pause/sleep or exit on `--once`.
 
 ## Related guides
 

@@ -31,11 +31,18 @@ The worker:
 1. Finds active environment routes whose project uses `cloudwatch_poll`.
 2. Loads the project's encrypted AWS credential.
 3. Starts at the route cursor or the initial lookback window.
-4. Calls CloudWatch `FilterLogEvents` with an error-level filter.
+4. Calls CloudWatch `FilterLogEvents` with an error-level filter, following
+   `nextToken` until every page in the window has been fetched.
 5. Parses structured JSON and raw error records.
 6. Deduplicates and ingests incidents through the existing ingestion path.
 7. Dispatches code fixes in a bounded thread pool unless `--skip-fix` is set.
-8. Advances the cursor and updates the project ingestion status.
+8. Advances the cursor only after a clean poll with successfully ingested
+   events, then updates the project ingestion status.
+
+The worker checks the platform kill switch before fetching tenant routes. When
+it is active (environment master off or the platform `code_fix.global_enabled`
+setting disabled), the worker sleeps or exits on `--once` without processing
+tenant runs.
 
 ## Cursor and dedupe
 
@@ -47,7 +54,9 @@ The worker:
 
 The worker starts two seconds before the last timestamp to protect against
 ordering gaps. Duplicate deliveries are collapsed by the existing
-`ProcessedAlert` dedupe key.
+`ProcessedAlert` dedupe key. The cursor is not advanced when any event fails to
+process, and an empty poll never jumps `last_event_timestamp` to "now", so logs
+cannot be skipped by a failed or empty poll.
 
 ## Project status
 
@@ -85,8 +94,6 @@ and verification clients use it instead of the deployment-level installation.
 
 - Only `cloudwatch_poll` is implemented; the one-click tenant connector is a
   later phase.
-- The worker processes one CloudWatch page per route per pass. Remaining events
-  are picked up on the next pass.
 - Per-tenant queue fairness and rate limiting are still handled by the existing
   local worker model.
 - Role assumption requires the OpsFlow platform identity to have

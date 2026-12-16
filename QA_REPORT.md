@@ -10,7 +10,7 @@
 
 **Overall status: READY FOR THE CORE DEMO.**
 
-- Backend native suite: **46/46 passed**
+- Backend native suite: **47/47 passed**
 - UI typecheck: **PASS**
 - UI production build: **PASS**
 - Playwright smoke (`npm run smoke`): **PASS**, **0 console errors**, logout returns to `/login`
@@ -18,7 +18,7 @@
   - `retriva`: 3 projects, 3 environment routes, 5 incidents, 27 audit rows
   - `mediconnect`: 1 incident, 3 audit rows
   - two `reporteq` workspaces: empty
-- Alembic head: `b1c2d3e4f5a6` (applied locally)
+- Alembic head: `c7d8e9f0a1b2` (applied locally)
 
 The incident-centric demo path is stable: dashboard, incident list/preview/workspace (Overview, Patch, Timeline, Verification), approvals, projects/environment routes, settings, team management, audit log, onboarding, themes, command palette, and login/logout.
 
@@ -32,7 +32,7 @@ The incident-centric demo path is stable: dashboard, incident list/preview/works
    ```powershell
    .\.venv\Scripts\python.exe -m tests.run_all
    ```
-6. **Remaining audit safety items (future work):** CI-failure revert state persistence and commit-scoped revert diff, CloudWatch poller pagination/cursor edge cases, durable code-fix queue + per-incident locks, platform-wide kill-switch semantics, real container/process sandbox, and full CI pipeline.
+6. **Remaining audit safety items (future work):** real container/process sandbox and full CI pipeline. Production Safety Sprint Task 7 completed: surgical commit/diff-scoped revert with committed `reverting` state, CloudWatch poller pagination and failure-safe cursors, worker exception isolation + per-incident processing locks (`processing_lock`/`processing_lock_at`), and platform kill-switch guards at worker loop tops.
 7. **`mediconnect` has an admin but no owner** (legacy tenant, not the primary demo workspace). `retriva` has an active owner (`uzairejaz987@gmail.com`), so team ownership and workspace administration are demonstrable there.
 
 ---
@@ -41,11 +41,11 @@ The incident-centric demo path is stable: dashboard, incident list/preview/works
 
 | Command | Result | Evidence |
 |---|---|---|
-| `.\.venv\Scripts\python.exe -m tests.run_all` | **PASS — 46/46** | Run with `AWS_ENDPOINT_URL=http://127.0.0.1:9`, fake AWS credentials, and `AWS_EC2_METADATA_DISABLED=true`. |
+| `.\.venv\Scripts\python.exe -m tests.run_all` | **PASS - 47/47** | Run with `AWS_ENDPOINT_URL=http://127.0.0.1:9`, fake AWS credentials, and `AWS_EC2_METADATA_DISABLED=true`. |
 | `npm run typecheck` | **PASS** | `tsc --noEmit --pretty false` exited 0. |
 | `npm run build` | **PASS** | Vite production build completed successfully. |
 | `npm run smoke` | **PASS** | Existing Retriva owner login; dashboard, incidents, incident workspace, approvals, projects, project dialog, settings, command palette, logout to `/login`; **0 console errors**. |
-| `.\.venv\Scripts\python.exe -m alembic current` | **PASS** | `b1c2d3e4f5a6 (head)`. |
+| `.\.venv\Scripts\python.exe -m alembic current` | **PASS** | `c7d8e9f0a1b2 (head)`. |
 
 ### New checks added during the SaaS phases and Production Safety Sprint
 
@@ -62,6 +62,7 @@ The incident-centric demo path is stable: dashboard, incident list/preview/works
 - `tests.check_ingestion_identity`
 - `tests.check_verification_security`
 - `tests.check_environment_routing`
+- `tests.check_remediation_reliability` (Task 7: surgical revert, state persistence, poller pagination/cursors, worker isolation, per-incident locks, platform kill switch)
 
 The suite also retains all original checks (webhook, ingestion, rate limit, durable checkpoint, worker, code-fix kill switch, code-alert normalization, Lambda raw, UI API, and weeks 1–6).
 
@@ -162,11 +163,11 @@ AWS_EC2_METADATA_DISABLED=true
 
 ## 7. Evidence
 
-- Backend suite: native `tests.run_all` output, **46/46 passed**
+- Backend suite: native `tests.run_all` output, **47/47 passed**
 - Frontend checks: `npm run typecheck`, `npm run build`
 - UI smoke log: `%LOCALAPPDATA%\Temp\opencode\smoke_latest.log`
 - UI smoke screenshots (local, gitignored): `ui/.tmp/*.png` (dashboard, incidents, incident workspace/patch, approvals, projects, add-project, settings, settings-health, command-palette, login)
-- Migration head: `b1c2d3e4f5a6`
+- Migration head: `c7d8e9f0a1b2`
 
 ---
 
