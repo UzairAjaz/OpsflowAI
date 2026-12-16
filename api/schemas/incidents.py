@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from api.schemas.projects import ProjectRouteRead
+
 
 class ProjectSummary(BaseModel):
     mapping_id: UUID | None = None
@@ -13,7 +15,8 @@ class ProjectSummary(BaseModel):
     service: str
     repo_full_name: str | None = None
     repo_url: str | None = None
-    base_branch: str | None = None
+    target_branch: str | None = None
+    routing_fallback: str | None = None
     test_command: str | None = None
     local_repo_root: str | None = None
     log_group: str | None = None
@@ -85,6 +88,10 @@ class IncidentDetail(IncidentSummary):
     revert_pr_url: str | None = None
     revert_status: str | None = None
     resolved_at: datetime | None = None
+    resolved_target_branch: str | None = None
+    route_id: UUID | None = None
+    routing_source: str | None = None
+    routing_route: ProjectRouteRead | None = None
     project: ProjectSummary | None = None
     timeline: list[TimelineEvent] = Field(default_factory=list)
 

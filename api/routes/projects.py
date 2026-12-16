@@ -43,7 +43,12 @@ def create_project_endpoint(
     require_role(principal, "admin")
     with SessionLocal() as session:
         mapping = create_project(session, principal, body)
-        global_enabled = get_bool(session, GLOBAL_CODE_FIX_KEY, True)
+        global_enabled = get_bool(
+            session,
+            GLOBAL_CODE_FIX_KEY,
+            True,
+            tenant_id=mapping.tenant_id,
+        )
         return project_read(mapping, global_enabled=global_enabled)
 
 
@@ -57,7 +62,12 @@ def update_project_endpoint(
     with SessionLocal() as session:
         mapping = get_project_or_404(session, principal, mapping_id)
         mapping = update_project(session, principal, mapping, body)
-        global_enabled = get_bool(session, GLOBAL_CODE_FIX_KEY, True)
+        global_enabled = get_bool(
+            session,
+            GLOBAL_CODE_FIX_KEY,
+            True,
+            tenant_id=mapping.tenant_id,
+        )
         return project_read(mapping, global_enabled=global_enabled)
 
 

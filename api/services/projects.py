@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from api.auth import Principal
 from api.schemas.projects import (
@@ -15,6 +15,8 @@ from api.schemas.projects import (
     ProjectCreate,
     ProjectKillSwitch,
     ProjectRead,
+    ProjectRouteInput,
+    ProjectRouteRead,
     ProjectUpdate,
 )
 from api.services.audit import add_audit
@@ -27,7 +29,7 @@ from app.system_settings import (
     get_bool,
     set_bool,
 )
-from db.models import RepositoryMapping, Tenant
+from db.models import ProjectEnvironmentRoute, RepositoryMapping, Tenant
 
 
 def _effective_code_fix(
@@ -44,6 +46,7 @@ def _effective_code_fix(
 
 
 def project_read(mapping: RepositoryMapping, *, global_enabled: bool) -> ProjectRead:
+    routes = sorted(mapping.routes, key=lambda route: route.source_log_group)
     return ProjectRead(
         mapping_id=mapping.mapping_id,
         tenant_id=mapping.tenant_id,
@@ -51,7 +54,25 @@ def project_read(mapping: RepositoryMapping, *, global_enabled: bool) -> Project
         repo_full_name=mapping.repo_full_name,
         repo_url=repo_url(mapping.repo_full_name),
         repo_path=mapping.repo_path,
-        base_branch=mapping.base_branch,
+        target_branch=mapping.target_branch,
+        routing_fallback=mapping.routing_fallback,
+        routes=[
+            ProjectRouteRead(
+                route_id=route.route_id,
+                source_log_group=route.source_log_group,
+                target_branch=route.target_branch,
+                environment=route.environment,
+                enabled=route.enabled,
+                created_at=route.created_at,
+                updated_at=route.updated_at,
+            )
+            for route in routes
+        ],
+        github_installation_id=mapping.github_installation_id,
+        ingestion_mode=mapping.ingestion_mode,
+        ingestion_status=mapping.ingestion_status,
+        ingestion_last_error=mapping.ingestion_last_error,
+        last_ingested_at=mapping.last_ingested_at,
         test_command=mapping.test_command,
         local_repo_root=mapping.local_repo_root,
         language=mapping.language,
@@ -66,17 +87,78 @@ def project_read(mapping: RepositoryMapping, *, global_enabled: bool) -> Project
     )
 
 
+def _replace_routes(
+    session: Session,
+    mapping: RepositoryMapping,
+    routes: list[ProjectRouteInput],
+) -> None:
+    existing = {
+        route.source_log_group: route
+        for route in session.execute(
+            select(ProjectEnvironmentRoute).where(
+                ProjectEnvironmentRoute.mapping_id == mapping.mapping_id
+            )
+        )
+        .scalars()
+        .all()
+    }
+
+    seen: set[str] = set()
+    for route_input in routes:
+        if route_input.source_log_group in seen:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "source_log_group must be unique per project: "
+                    f"{route_input.source_log_group}"
+                ),
+            )
+        seen.add(route_input.source_log_group)
+
+        route = existing.pop(route_input.source_log_group, None)
+        if route is None:
+            session.add(
+                ProjectEnvironmentRoute(
+                    mapping_id=mapping.mapping_id,
+                    tenant_id=mapping.tenant_id,
+                    source_log_group=route_input.source_log_group,
+                    target_branch=route_input.target_branch,
+                    environment=route_input.environment,
+                    enabled=True,
+                )
+            )
+        else:
+            route.target_branch = route_input.target_branch
+            route.environment = route_input.environment
+            route.enabled = True
+
+    for removed in existing.values():
+        session.delete(removed)
+
+
 def list_projects(session: Session, principal: Principal) -> list[ProjectRead]:
-    global_enabled = get_bool(session, GLOBAL_CODE_FIX_KEY, True)
-    statement = select(RepositoryMapping).order_by(
-        RepositoryMapping.tenant_id, RepositoryMapping.service
+    statement = (
+        select(RepositoryMapping)
+        .options(selectinload(RepositoryMapping.routes))
+        .order_by(RepositoryMapping.tenant_id, RepositoryMapping.service)
     )
     scope = tenant_scope(principal)
     if scope:
         statement = statement.where(RepositoryMapping.tenant_id == scope)
     mappings = session.execute(statement).scalars().all()
+
+    global_cache: dict[str, bool] = {}
+    for mapping in mappings:
+        if mapping.tenant_id not in global_cache:
+            global_cache[mapping.tenant_id] = get_bool(
+                session,
+                GLOBAL_CODE_FIX_KEY,
+                True,
+                tenant_id=mapping.tenant_id,
+            )
     return [
-        project_read(mapping, global_enabled=global_enabled) for mapping in mappings
+        project_read(mapping, global_enabled=global_cache[mapping.tenant_id])
+        for mapping in mappings
     ]
 
 
@@ -137,7 +219,10 @@ def create_project(
         service=body.service.strip(),
         repo_full_name=_normalize_repo(body.repo_full_name or body.repo_url),
         repo_path=(body.repo_path or "").strip(),
-        base_branch=body.base_branch.strip(),
+        target_branch=body.target_branch.strip(),
+        routing_fallback=body.routing_fallback,
+        github_installation_id=body.github_installation_id,
+        ingestion_mode=body.ingestion_mode,
         test_command=_clean_optional(body.test_command),
         local_repo_root=_validate_repo_root(body.local_repo_root),
         language=(body.language or "python").strip(),
@@ -148,11 +233,13 @@ def create_project(
     session.add(mapping)
     try:
         session.flush()
+        _replace_routes(session, mapping, body.routes)
+        session.flush()
     except IntegrityError:
         session.rollback()
         raise HTTPException(
             status_code=409,
-            detail="a project with this tenant and service already exists",
+            detail="a project or environment route already exists",
         )
     add_audit(
         session,
@@ -163,6 +250,8 @@ def create_project(
             "mapping_id": str(mapping.mapping_id),
             "service": mapping.service,
             "repo_full_name": mapping.repo_full_name,
+            "routing_fallback": mapping.routing_fallback,
+            "route_count": len(body.routes),
         },
     )
     session.commit()
@@ -185,9 +274,21 @@ def update_project(
     if body.repo_path is not None:
         mapping.repo_path = body.repo_path.strip()
         changes.append("repo_path")
-    if body.base_branch is not None:
-        mapping.base_branch = body.base_branch.strip()
-        changes.append("base_branch")
+    if body.target_branch is not None:
+        mapping.target_branch = body.target_branch.strip()
+        changes.append("target_branch")
+    if body.routing_fallback is not None:
+        mapping.routing_fallback = body.routing_fallback
+        changes.append("routing_fallback")
+    if body.github_installation_id is not None:
+        mapping.github_installation_id = body.github_installation_id
+        changes.append("github_installation_id")
+    if body.ingestion_mode is not None:
+        mapping.ingestion_mode = body.ingestion_mode
+        changes.append("ingestion_mode")
+    if body.routes is not None:
+        _replace_routes(session, mapping, body.routes)
+        changes.append("routes")
     if body.test_command is not None:
         mapping.test_command = _clean_optional(body.test_command)
         changes.append("test_command")
@@ -216,6 +317,9 @@ def update_project(
             "mapping_id": str(mapping.mapping_id),
             "service": mapping.service,
             "fields": sorted(set(changes)),
+            "route_count": (
+                len(body.routes) if body.routes is not None else None
+            ),
         },
     )
     try:
@@ -224,7 +328,7 @@ def update_project(
         session.rollback()
         raise HTTPException(
             status_code=409,
-            detail="a project with this tenant and service already exists",
+            detail="a project or environment route already exists",
         )
     session.refresh(mapping)
     return mapping
@@ -254,14 +358,22 @@ def delete_project(
 
 
 def kill_switch_state(session: Session, principal: Principal) -> KillSwitchState:
-    global_enabled = get_bool(session, GLOBAL_CODE_FIX_KEY, True)
+    scope = tenant_scope(principal)
+    global_enabled = get_bool(
+        session,
+        GLOBAL_CODE_FIX_KEY,
+        True,
+        tenant_id=scope,
+    )
     analysis_only = settings.code_fix_analysis_only or get_bool(
-        session, ANALYSIS_ONLY_KEY, False
+        session,
+        ANALYSIS_ONLY_KEY,
+        False,
+        tenant_id=scope,
     )
     statement = select(RepositoryMapping).order_by(
         RepositoryMapping.tenant_id, RepositoryMapping.service
     )
-    scope = tenant_scope(principal)
     if scope:
         statement = statement.where(RepositoryMapping.tenant_id == scope)
     mappings = session.execute(statement).scalars().all()
@@ -298,6 +410,7 @@ def set_global_kill_switch(
         body.enabled,
         actor=principal.subject,
         reason=body.reason,
+        tenant_id=None if principal.tenant_id == "*" else principal.tenant_id,
     )
     if principal.tenant_id != "*":
         add_audit(
@@ -335,7 +448,12 @@ def set_project_kill_switch(
     )
     session.commit()
     session.refresh(mapping)
-    global_enabled = get_bool(session, GLOBAL_CODE_FIX_KEY, True)
+    global_enabled = get_bool(
+        session,
+        GLOBAL_CODE_FIX_KEY,
+        True,
+        tenant_id=mapping.tenant_id,
+    )
     return project_read(mapping, global_enabled=global_enabled)
 
 

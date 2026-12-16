@@ -35,7 +35,6 @@ class GitHubAppClient:
         installation_id: int,
         private_key_path: str,
         repo: str,
-        base_branch: str = "main",
         api_url: str = "https://api.github.com",
     ) -> None:
         if not app_id or not installation_id:
@@ -47,7 +46,6 @@ class GitHubAppClient:
         self.installation_id = installation_id
         self.private_key = key_path.read_text(encoding="utf-8")
         self.repo = repo
-        self.base_branch = base_branch
         self.api_url = api_url.rstrip("/")
         self._token: str | None = None
         self._token_expires_at = 0.0
@@ -200,8 +198,16 @@ class GitHubAppClient:
         title: str,
         body: str,
         head: str,
-        base: str | None = None,
+        base: str,
     ) -> PullRequestInfo:
+        """Open a Draft PR against an explicit base branch.
+
+        Callers must pass the incident's resolved target branch; there is no
+        implicit fallback to ``main``.
+        """
+        target = (base or "").strip()
+        if not target:
+            raise ValueError("a target branch is required to open a pull request")
         data = self._request(
             "POST",
             "/pulls",
@@ -209,7 +215,7 @@ class GitHubAppClient:
                 "title": title,
                 "body": body,
                 "head": head,
-                "base": base or self.base_branch,
+                "base": target,
                 "draft": True,
                 "maintainer_can_modify": True,
             },

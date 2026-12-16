@@ -15,7 +15,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Send a test OpsFlow Gmail notification")
     parser.add_argument(
         "--event",
-        choices=["pr_created", "resolved", "regressed"],
+        choices=["pr_created", "resolved", "resurfaced"],
         default="pr_created",
     )
     args = parser.parse_args()

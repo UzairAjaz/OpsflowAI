@@ -17,10 +17,17 @@ from api.schemas.incidents import (
     ProjectSummary,
     TimelineEvent,
 )
+from api.schemas.projects import ProjectRouteRead
 from api.services.tenancy import tenant_scope
-from db.models import AuditLog, Incident, ProcessedAlert, RepositoryMapping
+from db.models import (
+    AuditLog,
+    Incident,
+    ProcessedAlert,
+    ProjectEnvironmentRoute,
+    RepositoryMapping,
+)
 
-TERMINAL_STATUSES = {"resolved", "regressed", "rejected"}
+TERMINAL_STATUSES = {"resolved", "resurfaced", "rejected"}
 APPROVAL_LABELS = {
     "awaiting_approval": "remediation",
     "awaiting_review": "draft_pr",
@@ -40,7 +47,7 @@ ACTION_LABELS = {
     "verification.requested": "Verification requested",
     "verification.started": "Verification started",
     "verification.resolved": "Verification resolved",
-    "verification.regressed": "Verification regressed",
+    "verification.resurfaced": "Issue resurfaced",
     "revert.pr_opened": "Draft revert PR opened",
 }
 
@@ -56,9 +63,9 @@ def _aware(value: datetime | None) -> datetime | None:
 def derive_stage(incident: Incident) -> str:
     if incident.status == "rejected":
         return "rejected"
-    if incident.status in {"resolved", "regressed"} or incident.verification_status in {
+    if incident.status in {"resolved", "resurfaced"} or incident.verification_status in {
         "verified",
-        "regressed",
+        "resurfaced",
     }:
         return "verified"
     if incident.merged_at or incident.pr_state == "merged":
@@ -99,12 +106,29 @@ def serialize_project(mapping: RepositoryMapping | None) -> ProjectSummary | Non
         service=mapping.service,
         repo_full_name=mapping.repo_full_name,
         repo_url=f"https://github.com/{mapping.repo_full_name}",
-        base_branch=mapping.base_branch,
+        target_branch=mapping.target_branch,
+        routing_fallback=mapping.routing_fallback,
         test_command=mapping.test_command,
         local_repo_root=mapping.local_repo_root,
         log_group=mapping.log_group,
         enabled=mapping.enabled,
         code_fix_enabled=mapping.code_fix_enabled,
+    )
+
+
+def serialize_route(
+    route: ProjectEnvironmentRoute | None,
+) -> ProjectRouteRead | None:
+    if route is None:
+        return None
+    return ProjectRouteRead(
+        route_id=route.route_id,
+        source_log_group=route.source_log_group,
+        target_branch=route.target_branch,
+        environment=route.environment,
+        enabled=route.enabled,
+        created_at=route.created_at,
+        updated_at=route.updated_at,
     )
 
 
@@ -412,6 +436,11 @@ def get_incident_detail(
     incident = get_incident_model(session, principal, thread_id)
     occurrences, first_seen, last_seen = _occurrence_values(session, incident.incident_id)
     mapping = load_mapping(session, incident)
+    routing_route = (
+        session.get(ProjectEnvironmentRoute, incident.route_id)
+        if incident.route_id
+        else None
+    )
     audit_logs = session.execute(
         select(AuditLog)
         .where(AuditLog.incident_id == incident.incident_id)
@@ -446,6 +475,10 @@ def get_incident_detail(
         revert_pr_url=incident.revert_pr_url,
         revert_status=incident.revert_status,
         resolved_at=incident.resolved_at,
+        resolved_target_branch=incident.resolved_target_branch,
+        route_id=incident.route_id,
+        routing_source=incident.routing_source,
+        routing_route=serialize_route(routing_route),
         project=serialize_project(mapping),
         timeline=build_timeline(incident, list(audit_logs)),
     )

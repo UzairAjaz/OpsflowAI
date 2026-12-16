@@ -56,15 +56,17 @@ def create_revert_pr(incident_id: uuid.UUID, *, reason: str) -> dict:
 
         client = GitHubAppClient(
             app_id=settings.github_app_id,
-            installation_id=settings.github_installation_id,
+            installation_id=(
+                mapping.github_installation_id or settings.github_installation_id
+            ),
             private_key_path=settings.github_app_private_key_path,
             repo=mapping.repo_full_name,
-            base_branch=mapping.base_branch,
             api_url=settings.github_api_url,
         )
 
         merged = bool(incident.merged_at or incident.merge_commit_sha)
-        base_branch = mapping.base_branch if merged else incident.branch_name
+        target_branch = incident.resolved_target_branch or mapping.target_branch
+        base_branch = target_branch if merged else incident.branch_name
         base_sha = client.get_branch_sha(base_branch)
         base_commit = client.get_commit(base_sha)
         base_tree_sha = base_commit["commit"]["tree"]["sha"]
@@ -124,5 +126,5 @@ def create_revert_pr(incident_id: uuid.UUID, *, reason: str) -> dict:
             "revert_pr_number": pr.number,
             "revert_pr_url": pr.url,
             "revert_branch": revert_branch,
-            "base_branch": base_branch,
+            "target_branch": base_branch,
         }

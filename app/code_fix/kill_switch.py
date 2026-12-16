@@ -22,18 +22,18 @@ def tenant_code_fix_enabled(tenant_settings: dict[str, Any] | None) -> bool:
     return bool(code_fix.get("enabled", False))
 
 
-def global_code_fix_enabled() -> bool:
-    """Persistent global switch controlled through the UI.
+def global_code_fix_enabled(tenant_id: str | None = None) -> bool:
+    """Persistent tenant/global switch controlled through the UI.
 
     Missing rows default to enabled; the environment master switch still applies
     in ``effective_global_code_fix_enabled``.
     """
     with SessionLocal() as session:
-        return get_bool(session, GLOBAL_CODE_FIX_KEY, True)
+        return get_bool(session, GLOBAL_CODE_FIX_KEY, True, tenant_id=tenant_id)
 
 
-def effective_global_code_fix_enabled() -> bool:
-    return settings.code_fix_enabled and global_code_fix_enabled()
+def effective_global_code_fix_enabled(tenant_id: str | None = None) -> bool:
+    return settings.code_fix_enabled and global_code_fix_enabled(tenant_id)
 
 
 def project_code_fix_enabled(mapping: RepositoryMapping | None) -> bool:
@@ -43,7 +43,8 @@ def project_code_fix_enabled(mapping: RepositoryMapping | None) -> bool:
 
 
 def effective_code_fix_enabled(mapping: RepositoryMapping | None) -> bool:
-    return effective_global_code_fix_enabled() and project_code_fix_enabled(mapping)
+    tenant_id = mapping.tenant_id if mapping is not None else None
+    return effective_global_code_fix_enabled(tenant_id) and project_code_fix_enabled(mapping)
 
 
 def is_code_fix_enabled(tenant_settings: dict[str, Any] | None) -> bool:
@@ -51,11 +52,14 @@ def is_code_fix_enabled(tenant_settings: dict[str, Any] | None) -> bool:
     return settings.code_fix_enabled and tenant_code_fix_enabled(tenant_settings)
 
 
-def is_analysis_only() -> bool:
+def is_analysis_only(tenant_id: str | None = None) -> bool:
     """When true, generate patches but never create branches or PRs."""
     with SessionLocal() as session:
         return settings.code_fix_analysis_only or get_bool(
-            session, ANALYSIS_ONLY_KEY, False
+            session,
+            ANALYSIS_ONLY_KEY,
+            False,
+            tenant_id=tenant_id,
         )
 
 
@@ -71,8 +75,9 @@ def code_fix_status(
     tenant_settings: dict[str, Any] | None,
     mapping: RepositoryMapping | None = None,
 ) -> dict[str, Any]:
-    global_enabled = global_code_fix_enabled()
-    analysis_only = is_analysis_only()
+    tenant_id = mapping.tenant_id if mapping is not None else None
+    global_enabled = global_code_fix_enabled(tenant_id)
+    analysis_only = is_analysis_only(tenant_id)
     return {
         "environment_enabled": settings.code_fix_enabled,
         "global_enabled": global_enabled,

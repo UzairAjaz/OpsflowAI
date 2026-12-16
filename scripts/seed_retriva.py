@@ -8,10 +8,12 @@ Run after ``alembic upgrade head``:
 from __future__ import annotations
 
 import os
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 
-from db.models import RepositoryMapping, Tenant, User
+from api.services.auth import hash_password
+from db.models import Membership, RepositoryMapping, Tenant, User
 from db.session import SessionLocal
 
 TENANT_ID = "retriva"
@@ -23,14 +25,23 @@ LOCAL_REPO_ROOT = os.getenv(
     "RETRIVA_REPO_ROOT", r"C:\Users\RQ\Documents\Retriva-AI"
 )
 LOG_GROUP = os.getenv("RETRIVA_LOG_GROUP", "/opsflow/retriva-api")
+MANAGER_PASSWORD = os.getenv("RETRIVA_MANAGER_PASSWORD", "").strip()
 
 
 def _seed_tenant(session) -> Tenant:
     tenant = session.get(Tenant, TENANT_ID)
     if tenant is None:
-        tenant = Tenant(tenant_id=TENANT_ID, name=TENANT_NAME)
+        tenant = Tenant(
+            tenant_id=TENANT_ID,
+            name=TENANT_NAME,
+            slug=TENANT_ID,
+            status="active",
+            plan="free",
+        )
         session.add(tenant)
         session.flush()
+    elif not tenant.slug:
+        tenant.slug = TENANT_ID
 
     settings = dict(tenant.settings or {})
     settings["notifications"] = {
@@ -58,9 +69,28 @@ def _seed_manager(session) -> User:
             email=MANAGER_EMAIL,
             display_name="Retriva Admin",
             role="admin",
+            password_hash=hash_password(MANAGER_PASSWORD) if MANAGER_PASSWORD else None,
+            email_verified_at=datetime.now(timezone.utc) if MANAGER_PASSWORD else None,
         )
         session.add(user)
         session.flush()
+    elif MANAGER_PASSWORD and not user.password_hash:
+        user.password_hash = hash_password(MANAGER_PASSWORD)
+        user.email_verified_at = datetime.now(timezone.utc)
+    if session.execute(
+        select(Membership).where(
+            Membership.user_id == user.user_id,
+            Membership.tenant_id == TENANT_ID,
+        )
+    ).scalar_one_or_none() is None:
+        session.add(
+            Membership(
+                user_id=user.user_id,
+                tenant_id=TENANT_ID,
+                role="owner",
+                status="active",
+            )
+        )
     return user
 
 
@@ -79,7 +109,7 @@ def _seed_mapping(session) -> RepositoryMapping:
             repo_path="",
             local_repo_root=LOCAL_REPO_ROOT,
             language="python",
-            base_branch="main",
+            target_branch="main",
             log_group=LOG_GROUP,
             enabled=True,
         )
@@ -88,7 +118,7 @@ def _seed_mapping(session) -> RepositoryMapping:
         mapping.repo_full_name = REPO_FULL_NAME
         mapping.local_repo_root = LOCAL_REPO_ROOT
         mapping.language = "python"
-        mapping.base_branch = "main"
+        mapping.target_branch = "main"
         mapping.log_group = LOG_GROUP
         mapping.enabled = True
     session.flush()

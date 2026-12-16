@@ -155,7 +155,7 @@ def retry_code_fix(
     require_role(principal, "responder", "approver", "admin")
     with SessionLocal() as session:
         incident = get_incident_model(session, principal, thread_id)
-        if incident.status in {"resolved", "regressed", "rejected"}:
+        if incident.status in {"resolved", "resurfaced", "rejected"}:
             raise HTTPException(status_code=409, detail="incident is terminal")
         if incident.analysis_only:
             raise HTTPException(status_code=409, detail="incident is analysis-only")
@@ -183,9 +183,10 @@ def retry_code_fix(
         )
         session.commit()
         incident_id = incident.incident_id
+        tenant_id = incident.tenant_id
 
     try:
-        job = enqueue_code_fix(str(incident_id))
+        job = enqueue_code_fix(str(incident_id), tenant_id)
     except Exception as exc:
         with SessionLocal() as session:
             row = session.get(Incident, incident_id)
@@ -249,12 +250,12 @@ async def revert_incident(
                 },
             )
         if (
-            incident.status != "regressed"
-            and incident.verification_status != "regressed"
+            incident.status != "resurfaced"
+            and incident.verification_status != "resurfaced"
         ):
             raise HTTPException(
                 status_code=409,
-                detail="revert is only available for regressed incidents",
+                detail="revert is only available for resurfaced incidents",
             )
         if not incident.file_path or not incident.commit_sha:
             raise HTTPException(

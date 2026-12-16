@@ -53,7 +53,6 @@ def check_github() -> str:
         installation_id=settings.github_installation_id,
         private_key_path=settings.github_app_private_key_path,
         repo=settings.github_repo,
-        base_branch=settings.github_base_branch,
         api_url=settings.github_api_url,
     )
     commit = client.get_commit(settings.github_base_branch)

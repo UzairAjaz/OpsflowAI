@@ -13,6 +13,7 @@ from app.code_fix.validation import validate_patch
 from app.config import settings
 from db.models import AuditLog, Incident, RepositoryMapping, Tenant
 from db.session import SessionLocal
+from db.tenant_context import set_tenant_context
 from integrations.github_app import GitHubAppClient
 from integrations.notifications import send_gmail_event
 from observability.logging import get_logger
@@ -56,6 +57,7 @@ def _pr_body(
 **Service:** `{incident.service}`  
 **Environment:** `{incident.environment or 'unknown'}`  
 **Commit:** `{incident.commit_sha or 'unknown'}`  
+**Target branch:** `{incident.resolved_target_branch or 'unknown'}`<br />
 **Error:** `{incident.error_class or 'unknown'}` at `{incident.file_path}:{incident.line_number}`
 
 ### Explanation
@@ -101,7 +103,13 @@ def _audit(session, incident: Incident, action: str, details: dict) -> None:
     )
 
 
-def run_code_fix(incident_id: uuid.UUID, *, force: bool = False) -> dict:
+def run_code_fix(
+    incident_id: uuid.UUID,
+    *,
+    force: bool = False,
+    tenant_id: str | None = None,
+) -> dict:
+    set_tenant_context(tenant_id)
     with SessionLocal() as session:
         incident = session.get(Incident, incident_id)
         if incident is None:
@@ -114,9 +122,32 @@ def run_code_fix(incident_id: uuid.UUID, *, force: bool = False) -> dict:
             session.commit()
             return {"status": "repo_mapping_missing", "incident_id": str(incident_id)}
 
+        target_branch = (
+            incident.resolved_target_branch or mapping.target_branch or ""
+        ).strip()
+        if (
+            incident.routing_source == "unmapped"
+            or incident.status == "awaiting_routing"
+        ):
+            incident.fix_status = "routing_unresolved"
+            incident.fix_error = (
+                "No environment route resolved a target branch for this incident"
+            )
+            session.commit()
+            return {"status": "routing_unresolved", "incident_id": str(incident_id)}
+
+        if target_branch and not incident.resolved_target_branch:
+            incident.resolved_target_branch = target_branch
+
+        if not target_branch:
+            incident.fix_status = "target_branch_missing"
+            incident.fix_error = "Incident has no resolved target branch"
+            session.commit()
+            return {"status": "target_branch_missing", "incident_id": str(incident_id)}
+
         if not force and (
             not effective_code_fix_enabled(mapping)
-            or is_analysis_only()
+            or is_analysis_only(incident.tenant_id)
             or incident.analysis_only
         ):
             incident.fix_status = "disabled"
@@ -136,7 +167,7 @@ def run_code_fix(incident_id: uuid.UUID, *, force: bool = False) -> dict:
             session.commit()
             return {"status": "commit_sha_missing", "incident_id": str(incident_id)}
 
-        if not force and incident.status in {"resolved", "regressed", "rejected"}:
+        if not force and incident.status in {"resolved", "resurfaced", "rejected"}:
             log.bind(
                 incident_id=str(incident_id),
                 status=incident.status,
@@ -166,10 +197,12 @@ def run_code_fix(incident_id: uuid.UUID, *, force: bool = False) -> dict:
         try:
             client = GitHubAppClient(
                 app_id=settings.github_app_id,
-                installation_id=settings.github_installation_id,
+                installation_id=(
+                    mapping.github_installation_id
+                    or settings.github_installation_id
+                ),
                 private_key_path=settings.github_app_private_key_path,
                 repo=mapping.repo_full_name,
-                base_branch=mapping.base_branch,
                 api_url=settings.github_api_url,
             )
             context = fetch_code_context(
@@ -287,7 +320,7 @@ def run_code_fix(incident_id: uuid.UUID, *, force: bool = False) -> dict:
                     test_result,
                 ),
                 head=branch,
-                base=mapping.base_branch,
+                base=target_branch,
             )
             incident.branch_name = branch
             incident.pr_number = pr.number
@@ -333,7 +366,7 @@ def run_code_fix(incident_id: uuid.UUID, *, force: bool = False) -> dict:
                 )
                 session.refresh(incident)
                 send_gmail_event(
-                    event="regressed",
+                    event="resurfaced",
                     incident=incident,
                     pr_url=incident.pr_url,
                     revert_pr_url=incident.revert_pr_url,

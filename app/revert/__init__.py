@@ -1,1 +1,1 @@
-"""Draft revert PR flow for failed or regressed fixes."""
+"""Draft revert PR flow for failed or resurfaced fixes."""
