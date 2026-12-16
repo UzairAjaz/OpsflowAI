@@ -431,7 +431,7 @@ export function Sidebar() {
                 onClick={handleSignOut}
                 title="Sign out"
                 aria-label="Sign out"
-                className="pointer-events-none mt-1.5 inline-flex h-7 w-7 translate-y-1 items-center justify-center rounded-lg text-muted-foreground opacity-0 transition-all duration-200 hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 group-hover/footer:pointer-events-auto group-hover/footer:translate-y-0 group-hover/footer:opacity-100 group-focus-within/footer:pointer-events-auto group-focus-within/footer:translate-y-0 group-focus-within/footer:opacity-100"
+                className="mt-1.5 inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
               >
                 <LogOut className="h-3.5 w-3.5" />
               </button>
@@ -478,7 +478,7 @@ export function Sidebar() {
                   )}
                 />
               </button>
-              <div className="pointer-events-none mt-1.5 flex h-6 translate-y-1 items-center justify-between gap-2 px-1 opacity-0 transition-all duration-200 group-hover/footer:pointer-events-auto group-hover/footer:translate-y-0 group-hover/footer:opacity-100 group-focus-within/footer:pointer-events-auto group-focus-within/footer:translate-y-0 group-focus-within/footer:opacity-100">
+              <div className="mt-1.5 flex h-6 items-center justify-between gap-2 px-1">
                 <div className="flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground">
                   <StatusDot status={overall} />
                   <span
