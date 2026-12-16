@@ -1,7 +1,9 @@
 import {
+  AlertTriangle,
   CheckCircle2,
   ExternalLink,
   GitPullRequest,
+  KeyRound,
   RotateCcw,
   ShieldCheck,
   Timer,
@@ -68,7 +70,8 @@ export function IncidentVerification({ incident }: { incident: IncidentDetail })
                   variant={
                     incident.verification_status === "verified"
                       ? "success"
-                      : incident.verification_status === "resurfaced"
+                      : incident.verification_status === "resurfaced" ||
+                          incident.verification_status === "missing_credentials"
                         ? "danger"
                         : "warning"
                   }
@@ -182,6 +185,29 @@ export function IncidentVerification({ incident }: { incident: IncidentDetail })
             {incident.revert_pr_url
               ? "A Draft revert PR has been opened."
               : "A Draft revert PR should be opened next."}
+          </p>
+        </div>
+      ) : null}
+
+      {incident.verification_status === "missing_credentials" ? (
+        <div className="flex items-start gap-2 rounded-xl border border-critical/20 bg-critical/10 px-3 py-2.5 text-[11px] leading-5 text-critical">
+          <KeyRound className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <p>
+            Verification could not run because this project has no valid AWS
+            credentials. Add or revalidate credentials in Projects, then run
+            verification again.
+          </p>
+        </div>
+      ) : null}
+
+      {incident.verification_status === "inconclusive" ? (
+        <div className="flex items-start gap-2 rounded-xl border border-warning/20 bg-warning/10 px-3 py-2.5 text-[11px] leading-5 text-warning">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <p>
+            Verification was inconclusive: CloudWatch logs did not contain a
+            parseable record matching this incident&apos;s fingerprint. No
+            auto-resolve was applied; review the logs and run verification
+            again.
           </p>
         </div>
       ) : null}

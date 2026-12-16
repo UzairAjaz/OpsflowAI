@@ -396,6 +396,14 @@ export function IncidentDetailPage() {
         notifyInfo("The pull request is not merged yet.");
       } else if (result.status === "pending") {
         notifyInfo("Verification window is still open.");
+      } else if (result.status === "missing_credentials") {
+        notifyError(
+          "Verification needs valid project AWS credentials. Update them in Projects.",
+        );
+      } else if (result.status === "inconclusive") {
+        notifyInfo(
+          "Verification was inconclusive. No auto-resolve was applied.",
+        );
       } else {
         notifySuccess(`Verification: ${result.status.replaceAll("_", " ")}.`);
       }

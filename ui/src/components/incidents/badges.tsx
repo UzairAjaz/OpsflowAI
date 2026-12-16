@@ -36,7 +36,10 @@ export function statusVariant(status: string): BadgeProps["variant"] {
     case "awaiting_approval":
     case "awaiting_review":
     case "verifying":
+    case "inconclusive":
       return "warning";
+    case "missing_credentials":
+      return "danger";
     case "analysis_only":
       return "outline";
     case "merged":

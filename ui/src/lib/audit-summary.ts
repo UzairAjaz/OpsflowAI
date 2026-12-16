@@ -173,6 +173,18 @@ export function auditSummary(
     }
     case "verification.resolved":
       return "Verification passed — incident resolved";
+    case "verification.missing_credentials": {
+      const error = text(d.error);
+      return `Verification blocked — missing AWS credentials${
+        error ? `: ${truncate(error, 140)}` : ""
+      }`;
+    }
+    case "verification.inconclusive": {
+      const reason = text(d.reason);
+      return `Verification inconclusive — not auto-resolved${
+        reason ? ` · ${truncate(reason, 120)}` : ""
+      }`;
+    }
     case "verification.resurfaced": {
       const event = d.matching_event;
       const file =
