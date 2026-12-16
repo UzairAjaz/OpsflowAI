@@ -36,7 +36,7 @@ def main() -> None:
                 thread_id=f"learn-{uuid.uuid4().hex[:8]}",
                 source="test",
                 service=SERVICE,
-                tenant_id="acme",
+                tenant_id="retriva",
                 error_class="OOMKilled",
                 severity="high",
                 status="approved",
