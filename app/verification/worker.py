@@ -16,9 +16,14 @@ def main() -> None:
     args = parser.parse_args()
 
     while True:
-        results = verify_pending()
-        for result in results:
-            print(result)
+        try:
+            results = verify_pending()
+            for result in results:
+                print(result)
+        except Exception:
+            log.exception("verification pass failed; will retry")
+            if args.once:
+                raise
         if args.once:
             return
         time.sleep(settings.verification_poll_interval_seconds)

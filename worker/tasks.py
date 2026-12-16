@@ -5,14 +5,19 @@ from datetime import datetime, timezone
 
 from db.models import Incident, ProcessedAlert
 from db.session import SessionLocal
+from db.tenant_context import set_tenant_context
 from observability.logging import get_logger
 from worker.graph_runner import run_incident
 
-def create_incident(alert_signature: str) -> tuple[str, bool]:
+def create_incident(
+    alert_signature: str, *, tenant_id: str | None = None
+) -> tuple[str, bool]:
 
     with SessionLocal() as session:
         row = session.get(ProcessedAlert, alert_signature)
         if row is None:
+            return "", False
+        if tenant_id and row.tenant_id != tenant_id:
             return "", False
         if row.incident_id is not None:
             return str(row.incident_id), False
@@ -32,8 +37,29 @@ def create_incident(alert_signature: str) -> tuple[str, bool]:
         session.commit()
         return str(incident.incident_id), True
 
-def handle_new_alert(alert_signature: str, payload: dict, graph=None) -> dict:
-    incident_id, created = create_incident(alert_signature)
+def handle_new_alert(
+    alert_signature: str,
+    payload: dict,
+    graph=None,
+    tenant_id: str | None = None,
+) -> dict:
+    resolved_tenant = (tenant_id or "").strip() or None
+    if resolved_tenant is None:
+        # Resolve the trusted tenant from the already-ingested alert row, not
+        # from the untrusted job payload.
+        set_tenant_context(None, platform_admin=True)
+        with SessionLocal() as lookup_session:
+            alert_row = lookup_session.get(ProcessedAlert, alert_signature)
+            resolved_tenant = alert_row.tenant_id if alert_row is not None else None
+        if not resolved_tenant:
+            # Never leak platform-admin context into the next job on this thread.
+            set_tenant_context(None)
+    if not resolved_tenant:
+        return {"status": "skipped", "incident_id": ""}
+    set_tenant_context(resolved_tenant)
+    incident_id, created = create_incident(
+        alert_signature, tenant_id=resolved_tenant
+    )
     if not created:
         get_logger(stage="worker", incident_id=incident_id).info(
             "incident already exists; skipping"
@@ -97,8 +123,8 @@ def handle_new_alert(alert_signature: str, payload: dict, graph=None) -> dict:
     }
 
 
-def run_code_fix_job(incident_id: str) -> dict:
+def run_code_fix_job(incident_id: str, tenant_id: str | None = None) -> dict:
     """RQ entry point for a UI-requested code-fix retry."""
     from app.code_fix.runner import run_code_fix
 
-    return run_code_fix(uuid.UUID(incident_id))
+    return run_code_fix(uuid.UUID(incident_id), tenant_id=tenant_id)

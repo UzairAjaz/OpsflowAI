@@ -40,7 +40,12 @@ async def receive_alert(request: Request) -> dict:
 
     if result.action == "new":
         try:
-            await run_in_threadpool(enqueue_incident, result.alert.alerts_signature, payload)
+            await run_in_threadpool(
+                enqueue_incident,
+                result.alert.alerts_signature,
+                payload,
+                result.alert.tenant_id,
+            )
         except Exception:
             get_logger(stage="webhook").exception("failed to enqueue incident job")
 

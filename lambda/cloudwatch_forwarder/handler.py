@@ -226,12 +226,12 @@ def parse_raw_log(message_text: str) -> dict[str, Any] | None:
 
 
 def _service_name(record: dict[str, Any], log_group: str) -> str:
-    if record.get("service"):
-        return str(record["service"])
-    if SERVICE_NAME:
-        return SERVICE_NAME
+    """Resolve service from trusted Lambda/log-group config, not raw logs."""
+    _ = record
     if log_group in SERVICE_LOG_GROUP_MAP:
         return str(SERVICE_LOG_GROUP_MAP[log_group])
+    if SERVICE_NAME:
+        return SERVICE_NAME
     return log_group.rsplit("/", 1)[-1]
 
 
@@ -240,6 +240,9 @@ def build_alert_message(
     payload: dict[str, Any],
     log_event: dict[str, Any],
     service: str,
+    *,
+    tenant_id: str | None = None,
+    environment: str | None = None,
 ) -> dict[str, Any]:
     file_path, line_number = _stack_location(record)
     error_class = str(
@@ -261,8 +264,8 @@ def build_alert_message(
         or record.get("revision")
         or ""
     ).strip()
-    tenant_id = str(record.get("tenant_id") or DEFAULT_TENANT_ID)
-    environment = str(record.get("environment") or ENVIRONMENT)
+    trusted_tenant_id = str(tenant_id if tenant_id is not None else DEFAULT_TENANT_ID)
+    trusted_environment = str(environment if environment is not None else ENVIRONMENT)
     request_id = str(record.get("request_id") or "")
     trace_id = str(
         record.get("trace_id")
@@ -280,6 +283,7 @@ def build_alert_message(
     dedupe_key = hashlib.sha256(
         json.dumps(
             {
+                "tenant_id": trusted_tenant_id,
                 "service": service,
                 "commit_sha": commit_sha,
                 "error_class": error_class,
@@ -294,9 +298,9 @@ def build_alert_message(
     return {
         "schema_version": "1.0",
         "source": "cloudwatch",
-        "tenant_id": tenant_id,
+        "tenant_id": trusted_tenant_id,
         "service": service,
-        "environment": environment,
+        "environment": trusted_environment,
         "log_group": payload.get("logGroup", ""),
         "log_stream": payload.get("logStream", ""),
         "event_id": str(log_event.get("id") or ""),

@@ -17,6 +17,27 @@ def handle_message(message: dict) -> None:
     payload = json.loads(message["Body"])
     alert = CodeAlertMessage.model_validate(payload)
 
+    # Resolve identity from trusted queue configuration, never from the raw
+    # message payload (which may contain spoofed tenant/service/log fields).
+    tenant_id = (settings.sqs_alert_tenant_id or "").strip()
+    service = (settings.sqs_alert_service or "").strip()
+    if not tenant_id:
+        raise ValueError("SQS_ALERT_TENANT_ID is not configured")
+    if not service:
+        attributes = message.get("MessageAttributes")
+        if isinstance(attributes, dict):
+            service_attr = attributes.get("service")
+            if isinstance(service_attr, dict):
+                service = str(service_attr.get("StringValue") or "").strip()
+    if not service:
+        raise ValueError("SQS_ALERT_SERVICE is not configured")
+    alert = alert.with_trusted_identity(
+        tenant_id=tenant_id,
+        service=service,
+        environment=(settings.sqs_alert_environment or "").strip() or None,
+        log_group=(settings.sqs_alert_log_group or "").strip() or None,
+    )
+
     with SessionLocal() as session:
         result = ingest_code_alert(session, alert)
 
@@ -25,16 +46,28 @@ def handle_message(message: dict) -> None:
             tenant_id=alert.tenant_id,
             service=alert.service,
             thread_id=result.thread_id,
+            routing_source=result.routing_source,
+            target_branch=result.target_branch,
         ).info("code fix disabled; incident stored analysis-only")
-    elif not result.analysis_only:
+    elif result.analysis_only:
+        log.bind(
+            tenant_id=alert.tenant_id,
+            service=alert.service,
+            thread_id=result.thread_id,
+            routing_source=result.routing_source,
+            target_branch=result.target_branch,
+        ).info("incident held without a code fix")
+    else:
         from app.code_fix.runner import run_code_fix
 
-        fix_result = run_code_fix(result.incident_id)
+        fix_result = run_code_fix(result.incident_id, tenant_id=alert.tenant_id)
         log.bind(
             tenant_id=alert.tenant_id,
             service=alert.service,
             thread_id=result.thread_id,
             fix_status=fix_result.get("status"),
+            routing_source=result.routing_source,
+            target_branch=result.target_branch,
         ).info("code fix run completed")
 
     log.bind(
@@ -45,6 +78,8 @@ def handle_message(message: dict) -> None:
         duplicate=result.duplicate,
         analysis_only=result.analysis_only,
         file_path=result.file_path,
+        routing_source=result.routing_source,
+        target_branch=result.target_branch,
     ).info("code alert processed")
 
 

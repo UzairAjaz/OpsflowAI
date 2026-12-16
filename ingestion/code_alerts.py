@@ -9,8 +9,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.routing.resolver import resolve_target_branch
 from db.models import AuditLog, Incident, ProcessedAlert, RepositoryMapping, Tenant
-from ingestion.code_alert_schema import CodeAlertMessage
+from db.tenant_context import set_tenant_context
+from ingestion.code_alert_schema import (
+    CodeAlertMessage,
+    compute_code_alert_dedupe_key,
+)
 from observability.logging import get_logger
 
 log = get_logger(stage="ingestion.code")
@@ -24,6 +29,8 @@ class CodeIngestResult:
     analysis_only: bool
     file_path: str
     repository_mapping_id: uuid.UUID | None
+    target_branch: str | None = None
+    routing_source: str | None = None
 
 
 _CONTAINER_ROOTS = ("/app/", "/workspace/", "/src/")
@@ -87,29 +94,68 @@ def _aware(value: datetime) -> datetime:
     return value
 
 
-def ingest_code_alert(session: Session, alert: CodeAlertMessage) -> CodeIngestResult:
+def ingest_code_alert(
+    session: Session,
+    alert: CodeAlertMessage,
+    *,
+    trusted_tenant_id: str | None = None,
+    trusted_service: str | None = None,
+) -> CodeIngestResult:
+    if trusted_tenant_id is not None or trusted_service is not None:
+        alert = alert.with_trusted_identity(
+            tenant_id=trusted_tenant_id,
+            service=trusted_service,
+        )
+    dedupe_key = compute_code_alert_dedupe_key(
+        tenant_id=alert.tenant_id,
+        service=alert.service,
+        commit_sha=alert.commit_sha,
+        error_class=alert.error_class,
+        file=alert.file,
+        line=alert.line,
+        message=alert.message,
+    )
+    set_tenant_context(alert.tenant_id)
     mapping = resolve_repository_mapping(session, alert.tenant_id, alert.service)
+    routing = resolve_target_branch(
+        session,
+        alert.tenant_id,
+        alert.log_group,
+        alert.environment,
+        mapping=mapping,
+    )
+    if routing.mapping is not None:
+        mapping = routing.mapping
+
     normalized_file = normalize_repo_path(
         alert.file,
         mapping.local_repo_root if mapping else None,
         mapping.repo_path if mapping else "",
     )
 
-    analysis_only = (
+    analysis_only = bool(
         alert.analysis_only
         or not settings.code_fix_enabled
         or settings.code_fix_analysis_only
         or mapping is None
         or not alert.commit_sha
+        or routing.analysis_only
     )
-    status = "analysis_only" if analysis_only else "pending"
+    if routing.status is not None:
+        status = routing.status
+    elif analysis_only:
+        status = "analysis_only"
+    else:
+        status = "pending"
     occurred_at = _aware(alert.timestamp)
 
-    existing = session.get(ProcessedAlert, alert.dedupe_key)
+    existing = session.get(ProcessedAlert, dedupe_key)
+    if existing is not None and existing.tenant_id != alert.tenant_id:
+        raise ValueError("dedupe signature collision across tenants")
     duplicate = existing is not None
     if existing is None:
         existing = ProcessedAlert(
-            alerts_signature=alert.dedupe_key,
+            alerts_signature=dedupe_key,
             source=alert.source,
             service=alert.service,
             tenant_id=alert.tenant_id,
@@ -150,8 +196,11 @@ def ingest_code_alert(session: Session, alert: CodeAlertMessage) -> CodeIngestRe
             line_number=alert.line or None,
             analysis_only=analysis_only,
             error_fingerprint=alert.fingerprint,
-            dedupe_key=alert.dedupe_key,
+            dedupe_key=dedupe_key,
             repository_mapping_id=mapping.mapping_id if mapping else None,
+            resolved_target_branch=routing.target_branch,
+            route_id=routing.route_id,
+            routing_source=routing.routing_source,
         )
         session.add(incident)
         session.flush()
@@ -165,13 +214,18 @@ def ingest_code_alert(session: Session, alert: CodeAlertMessage) -> CodeIngestRe
                     action="code_alert.received",
                     actor="system",
                     details={
-                        "dedupe_key": alert.dedupe_key,
+                        "dedupe_key": dedupe_key,
                         "commit_sha": alert.commit_sha,
                         "file": normalized_file,
                         "line": alert.line,
                         "analysis_only": analysis_only,
                         "mapping_found": mapping is not None,
                         "environment": alert.environment,
+                        "resolved_target_branch": routing.target_branch,
+                        "route_id": (
+                            str(routing.route_id) if routing.route_id else None
+                        ),
+                        "routing_source": routing.routing_source,
                     },
                 )
             )
@@ -184,6 +238,8 @@ def ingest_code_alert(session: Session, alert: CodeAlertMessage) -> CodeIngestRe
         thread_id=incident.thread_id,
         duplicate=duplicate,
         analysis_only=analysis_only,
+        routing_source=routing.routing_source,
+        target_branch=routing.target_branch,
     ).info("code alert ingested")
     return CodeIngestResult(
         incident_id=incident.incident_id,
@@ -192,11 +248,23 @@ def ingest_code_alert(session: Session, alert: CodeAlertMessage) -> CodeIngestRe
         analysis_only=analysis_only,
         file_path=normalized_file,
         repository_mapping_id=mapping.mapping_id if mapping else None,
+        target_branch=routing.target_branch,
+        routing_source=routing.routing_source,
     )
 
 
-def ingest_code_alert_payload(payload: dict) -> CodeIngestResult:
+def ingest_code_alert_payload(
+    payload: dict,
+    *,
+    trusted_tenant_id: str | None = None,
+    trusted_service: str | None = None,
+) -> CodeIngestResult:
     alert = CodeAlertMessage.model_validate(payload)
+    if trusted_tenant_id is not None or trusted_service is not None:
+        alert = alert.with_trusted_identity(
+            tenant_id=trusted_tenant_id,
+            service=trusted_service,
+        )
     from db.session import SessionLocal
 
     with SessionLocal() as session:

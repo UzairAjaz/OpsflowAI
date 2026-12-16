@@ -1,1 +1,1 @@
-"""Post-merge verification and regression detection."""
+"""Post-merge verification and resurfacing detection."""
