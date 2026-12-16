@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 
+from app.code_fix.kill_switch import platform_kill_switch_active
 from app.config import settings
 from db.session import SessionLocal
 from ingestion.code_alert_schema import CodeAlertMessage
@@ -14,6 +15,11 @@ log = get_logger(stage="consumer.alert")
 
 
 def handle_message(message: dict) -> None:
+    if platform_kill_switch_active():
+        log.bind(message_id=message.get("MessageId")).info(
+            "platform kill switch active; skipping SQS alert"
+        )
+        return
     payload = json.loads(message["Body"])
     alert = CodeAlertMessage.model_validate(payload)
 

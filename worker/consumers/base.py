@@ -8,6 +8,7 @@ from typing import Any
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
+from app.code_fix.kill_switch import platform_kill_switch_active
 from observability.logging import get_logger
 
 log = get_logger(stage="sqs")
@@ -40,6 +41,14 @@ class SqsConsumer:
     def run(self, *, once: bool = False) -> int:
         processed = 0
         while True:
+            # Evaluated at the very top of the worker loop, before receiving
+            # any tenant alert messages.
+            if platform_kill_switch_active():
+                log.warning("platform kill switch active; SQS consumer paused")
+                if once:
+                    return processed
+                time.sleep(5)
+                continue
             try:
                 response = self.client.receive_message(
                     QueueUrl=self.queue_url,
@@ -62,12 +71,24 @@ class SqsConsumer:
                 continue
 
             for message in messages:
-                self._process(message)
+                try:
+                    self._process(message)
+                except Exception:
+                    # One malformed message must not stop the batch or crash
+                    # the consumer loop.
+                    log.bind(message_id=message.get("MessageId")).exception(
+                        "SQS message processing crashed; leaving for retry"
+                    )
                 processed += 1
                 if once:
                     return processed
 
     def _process(self, message: dict[str, Any]) -> None:
+        if platform_kill_switch_active():
+            log.bind(message_id=message.get("MessageId")).warning(
+                "platform kill switch active; leaving SQS message for retry"
+            )
+            return
         receipt = message["ReceiptHandle"]
         stop = threading.Event()
         heartbeat = threading.Thread(
@@ -89,6 +110,11 @@ class SqsConsumer:
         finally:
             stop.set()
 
+        if platform_kill_switch_active():
+            log.bind(message_id=message.get("MessageId")).warning(
+                "platform kill switch active; leaving processed message for retry"
+            )
+            return
         try:
             self.client.delete_message(
                 QueueUrl=self.queue_url,

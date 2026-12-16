@@ -6,7 +6,11 @@ import uuid
 from pathlib import Path
 
 from app.code_fix.context import fetch_code_context
-from app.code_fix.kill_switch import effective_code_fix_enabled, is_analysis_only
+from app.code_fix.kill_switch import (
+    effective_code_fix_enabled,
+    is_analysis_only,
+    platform_kill_switch_active,
+)
 from app.code_fix.llm import generate_patch
 from app.code_fix.test_runner import ProjectTestResult, run_project_tests
 from app.code_fix.validation import validate_patch
@@ -17,6 +21,11 @@ from db.tenant_context import set_tenant_context
 from integrations.github_app import GitHubAppClient
 from integrations.notifications import send_gmail_event
 from observability.logging import get_logger
+from worker.incident_lock import (
+    claim_incident,
+    incident_exists,
+    release_incident,
+)
 
 log = get_logger(stage="code_fix.runner")
 
@@ -104,6 +113,40 @@ def _audit(session, incident: Incident, action: str, details: dict) -> None:
 
 
 def run_code_fix(
+    incident_id: uuid.UUID,
+    *,
+    force: bool = False,
+    tenant_id: str | None = None,
+) -> dict:
+    if platform_kill_switch_active():
+        log.bind(incident_id=str(incident_id)).info(
+            "code fix skipped; platform kill switch is active"
+        )
+        return {
+            "status": "platform_kill_switch",
+            "incident_id": str(incident_id),
+        }
+    if not claim_incident(incident_id):
+        if not incident_exists(incident_id):
+            raise SystemExit(f"Incident not found: {incident_id}")
+        log.bind(incident_id=str(incident_id)).info(
+            "code fix skipped; incident is locked by another worker"
+        )
+        return {
+            "status": "already_processing",
+            "incident_id": str(incident_id),
+        }
+    try:
+        return _run_code_fix_locked(
+            incident_id,
+            force=force,
+            tenant_id=tenant_id,
+        )
+    finally:
+        release_incident(incident_id)
+
+
+def _run_code_fix_locked(
     incident_id: uuid.UUID,
     *,
     force: bool = False,
@@ -358,13 +401,33 @@ def run_code_fix(
                 incident.status = "awaiting_review"
             elif checks["status"] == "failed":
                 incident.status = "ci_failed"
+            # Persist the CI outcome before any revert attempt. create_revert_pr
+            # uses its own session and commits status='reverting' itself, so the
+            # state must be visible before we call it and must not be refreshed
+            # away afterwards.
+            session.commit()
+            if checks["status"] == "failed":
                 from app.revert.service import create_revert_pr
 
-                revert = create_revert_pr(
+                try:
+                    revert = create_revert_pr(
+                        incident.incident_id,
+                        reason="GitHub Actions CI failed on the fix PR",
+                    )
+                except Exception as exc:
+                    revert = {"status": "revert_failed", "error": str(exc)[:1000]}
+                    log.bind(
+                        incident_id=str(incident.incident_id),
+                        error=str(exc),
+                    ).exception("CI failure revert raised unexpectedly")
+                session.expire_all()
+                refreshed = session.get(
+                    Incident,
                     incident.incident_id,
-                    reason="GitHub Actions CI failed on the fix PR",
+                    populate_existing=True,
                 )
-                session.refresh(incident)
+                if refreshed is not None:
+                    incident = refreshed
                 send_gmail_event(
                     event="resurfaced",
                     incident=incident,

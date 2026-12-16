@@ -14,6 +14,7 @@ from botocore.exceptions import (
 from sqlalchemy import or_, select
 
 from api.services.credentials import CredentialError, aws_session_for_project
+from app.code_fix.kill_switch import platform_kill_switch_active
 from app.config import settings
 from app.revert.service import create_revert_pr
 from db.models import AuditLog, Incident, RepositoryMapping, Tenant
@@ -23,6 +24,12 @@ from ingestion.code_alerts import normalize_repo_path
 from integrations.github_app import GitHubAppClient
 from integrations.notifications import send_gmail_event
 from observability.logging import get_logger
+from worker.incident_lock import (
+    claim_incident,
+    incident_exists,
+    release_incident,
+    stale_lock_cutoff,
+)
 
 log = get_logger(stage="verification")
 
@@ -341,7 +348,9 @@ def _mark_inconclusive(
     }
 
 
-def verify_incident(incident_id: uuid.UUID, *, now: datetime | None = None) -> dict:
+def _verify_incident_locked(
+    incident_id: uuid.UUID, *, now: datetime | None = None
+) -> dict:
     # The verification worker is a trusted platform process and must be able
     # to inspect incidents across tenants.
     set_tenant_context(None, platform_admin=True)
@@ -579,8 +588,41 @@ def verify_incident(incident_id: uuid.UUID, *, now: datetime | None = None) -> d
         }
 
 
+def verify_incident(incident_id: uuid.UUID, *, now: datetime | None = None) -> dict:
+    """Verify one incident with platform kill-switch and per-incident locking."""
+    if platform_kill_switch_active():
+        log.bind(incident_id=str(incident_id)).info(
+            "verification skipped; platform kill switch is active"
+        )
+        return {"status": "paused", "incident_id": str(incident_id)}
+    if not claim_incident(incident_id):
+        if not incident_exists(incident_id):
+            return {"status": "incident_missing"}
+        log.bind(incident_id=str(incident_id)).info(
+            "verification skipped; incident is locked by another worker"
+        )
+        return {"status": "locked", "incident_id": str(incident_id)}
+    try:
+        return _verify_incident_locked(incident_id, now=now)
+    except Exception as exc:
+        log.bind(
+            incident_id=str(incident_id), error=str(exc)
+        ).exception("verification run failed")
+        return {
+            "status": "error",
+            "incident_id": str(incident_id),
+            "error": str(exc),
+        }
+    finally:
+        release_incident(incident_id)
+
+
 def verify_pending() -> list[dict]:
+    if platform_kill_switch_active():
+        log.info("verification pass skipped; platform kill switch is active")
+        return []
     set_tenant_context(None, platform_admin=True)
+    lock_cutoff = stale_lock_cutoff()
     with SessionLocal() as session:
         incidents = session.execute(
             select(Incident).where(
@@ -590,6 +632,11 @@ def verify_pending() -> list[dict]:
                     Incident.verification_status.in_(["pending", "verifying"]),
                 ),
                 Incident.status.notin_(["resolved", "resurfaced", "rejected"]),
+                or_(
+                    Incident.processing_lock.is_(False),
+                    Incident.processing_lock_at.is_(None),
+                    Incident.processing_lock_at < lock_cutoff,
+                ),
             )
         ).scalars().all()
         ids = [incident.incident_id for incident in incidents]

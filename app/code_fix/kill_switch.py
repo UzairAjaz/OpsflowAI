@@ -36,6 +36,21 @@ def effective_global_code_fix_enabled(tenant_id: str | None = None) -> bool:
     return settings.code_fix_enabled and global_code_fix_enabled(tenant_id)
 
 
+def platform_kill_switch_active() -> bool:
+    """Return True when platform-wide worker automation is paused.
+
+    Both the environment master switch (``CODE_FIX_ENABLED``) and the persistent
+    platform ``system_settings`` kill switch (``code_fix.global_enabled`` with no
+    tenant scope) must be enabled for workers to process tenant runs. Workers
+    check this before fetching any tenant data.
+    """
+    try:
+        return not effective_global_code_fix_enabled()
+    except Exception:
+        # Fail closed: if the platform setting cannot be read, do not run.
+        return True
+
+
 def project_code_fix_enabled(mapping: RepositoryMapping | None) -> bool:
     if mapping is None:
         return False
@@ -101,6 +116,7 @@ __all__ = [
     "global_code_fix_enabled",
     "is_analysis_only",
     "is_code_fix_enabled",
+    "platform_kill_switch_active",
     "project_code_fix_enabled",
     "require_code_fix_enabled",
     "tenant_code_fix_enabled",

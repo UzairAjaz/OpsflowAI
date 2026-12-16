@@ -16,6 +16,7 @@ from api.services.credentials import (
     aws_session_for_project,
     get_aws_credential,
 )
+from app.code_fix.kill_switch import platform_kill_switch_active
 from app.code_fix.runner import run_code_fix
 from app.config import settings
 from db.models import IngestionCursor, RepositoryMapping, ProjectEnvironmentRoute
@@ -43,6 +44,7 @@ class RoutePollResult:
     events: int = 0
     incidents: int = 0
     duplicates: int = 0
+    failed: int = 0
     error: str | None = None
 
 
@@ -137,6 +139,13 @@ def poll_route(
         tenant_id=ref.tenant_id,
         mapping_id=ref.mapping_id,
     )
+    if platform_kill_switch_active():
+        result.error = "platform_kill_switch"
+        log.bind(
+            tenant_id=ref.tenant_id,
+            route_id=str(ref.route_id),
+        ).info("route poll skipped; platform kill switch is active")
+        return result
 
     set_tenant_context(ref.tenant_id)
     with SessionLocal() as session:
@@ -195,7 +204,9 @@ def poll_route(
                     tenant_id=mapping.tenant_id,
                 )
                 session.add(cursor)
-                session.flush()
+            # Persist the cursor row before processing any events so a failed
+            # event transaction can never roll back the route's cursor state.
+            session.commit()
 
             if cursor.last_event_timestamp is None:
                 start = now - timedelta(
@@ -205,13 +216,35 @@ def poll_route(
                 # Small overlap protects against clock/timestamp ordering gaps.
                 start = cursor.last_event_timestamp - timedelta(seconds=2)
 
-            response = logs.filter_log_events(
-                logGroupName=route.source_log_group,
-                startTime=int(start.timestamp() * 1000),
-                filterPattern=settings.ingestion_filter_pattern,
-                limit=max(1, min(settings.ingestion_max_events_per_poll, 10_000)),
-                interleaved=True,
-            )
+            # Fetch every CloudWatch page for this window before ingesting.
+            events: list[dict] = []
+            next_token: str | None = None
+            seen_tokens: set[str] = set()
+            while True:
+                kwargs = {
+                    "logGroupName": route.source_log_group,
+                    "startTime": int(start.timestamp() * 1000),
+                    "filterPattern": settings.ingestion_filter_pattern,
+                    "limit": max(
+                        1, min(settings.ingestion_max_events_per_poll, 10_000)
+                    ),
+                    "interleaved": True,
+                }
+                if next_token:
+                    kwargs["nextToken"] = next_token
+                response = logs.filter_log_events(**kwargs)
+                events.extend(response.get("events", []))
+                next_token = response.get("nextToken")
+                if not next_token:
+                    break
+                if next_token in seen_tokens:
+                    log.bind(
+                        tenant_id=mapping.tenant_id,
+                        route_id=str(route.route_id),
+                        next_token=next_token,
+                    ).warning("CloudWatch pagination returned a repeated nextToken")
+                    break
+                seen_tokens.add(next_token)
         except (CredentialError, ClientError, BotoCoreError) as exc:
             result.error = "aws_error"
             _set_project_status(
@@ -227,11 +260,32 @@ def poll_route(
                 error=str(exc),
             ).exception("CloudWatch poll failed")
             return result
+        except Exception as exc:
+            # Unexpected provider/client failures isolate to this route.
+            result.error = "poll_error"
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            _set_project_status(
+                session,
+                mapping,
+                status="error",
+                error=str(exc),
+            )
+            log.bind(
+                tenant_id=mapping.tenant_id,
+                project_id=str(mapping.mapping_id),
+                route_id=str(route.route_id),
+                error=str(exc),
+            ).exception("CloudWatch poll failed unexpectedly")
+            return result
 
-        events = response.get("events", [])
         result.events = len(events)
         latest_timestamp: datetime | None = None
         latest_event_id: str | None = None
+        processed_events = 0
+        failed_events = 0
         incidents = 0
         duplicates = 0
 
@@ -255,6 +309,7 @@ def poll_route(
                     continue
 
                 ingest = ingest_code_alert(session, alert)
+                processed_events += 1
                 result.incidents += 1
                 incidents += 1
                 if ingest.duplicate:
@@ -272,7 +327,16 @@ def poll_route(
                         latest_timestamp = timestamp
                         latest_event_id = str(event.get("eventId") or "")
             except Exception as exc:
-                # One malformed event must not stop the whole route.
+                failed_events += 1
+                result.failed += 1
+                # If ingestion raised mid-transaction, clear the aborted
+                # transaction so later events/routes can still be processed.
+                try:
+                    session.rollback()
+                except Exception:
+                    pass
+                # One failed event must not stop the whole route, but the
+                # cursor must not advance past it.
                 log.bind(
                     tenant_id=mapping.tenant_id,
                     route_id=str(route.route_id),
@@ -281,18 +345,33 @@ def poll_route(
                 ).exception("cloudwatch event ingestion failed")
 
         cursor.last_polled_at = now
-        if latest_timestamp is not None:
+        # Never advance the cursor when any event failed, and never jump it to
+        # "now" on an empty poll. Only a clean poll that ingested at least one
+        # event advances last_event_timestamp / last_event_id.
+        if (
+            failed_events == 0
+            and processed_events > 0
+            and latest_timestamp is not None
+        ):
             cursor.last_event_timestamp = latest_timestamp
             cursor.last_event_id = latest_event_id
+
+        if failed_events:
+            result.error = "event_processing_failed"
+            _set_project_status(
+                session,
+                mapping,
+                status="error",
+                error=f"{failed_events} CloudWatch event(s) failed to process",
+            )
         else:
-            cursor.last_event_timestamp = now
-        _set_project_status(
-            session,
-            mapping,
-            status="ok" if result.error is None else "error",
-            error=None,
-            ingested_at=now,
-        )
+            _set_project_status(
+                session,
+                mapping,
+                status="ok",
+                error=None,
+                ingested_at=now,
+            )
         log.bind(
             tenant_id=mapping.tenant_id,
             project_id=str(mapping.mapping_id),
@@ -300,6 +379,7 @@ def poll_route(
             events=result.events,
             incidents=incidents,
             duplicates=duplicates,
+            failed=failed_events,
         ).info("CloudWatch route polled")
         return result
 
@@ -310,6 +390,9 @@ def poll_all(
     dispatcher: FixDispatcher | None = None,
     now: datetime | None = None,
 ) -> list[RoutePollResult]:
+    if platform_kill_switch_active():
+        log.info("CloudWatch polling pass skipped; platform kill switch is active")
+        return []
     refs = _active_route_refs(tenant_id)
     results: list[RoutePollResult] = []
     for ref in refs:
@@ -358,14 +441,29 @@ def main() -> None:
 
     try:
         while True:
+            # Checked before fetching any tenant routes/data.
+            if platform_kill_switch_active():
+                log.info("platform kill switch active; CloudWatch worker paused")
+                if args.once:
+                    break
+                time.sleep(max(1, settings.ingestion_poll_interval_seconds))
+                continue
             started = time.monotonic()
-            results = poll_all(tenant_id=args.tenant, dispatcher=dispatcher)
+            try:
+                results = poll_all(tenant_id=args.tenant, dispatcher=dispatcher)
+            except Exception:
+                log.exception("CloudWatch polling pass failed; will retry")
+                if args.once:
+                    break
+                time.sleep(max(1, settings.ingestion_poll_interval_seconds))
+                continue
             duration = round(time.monotonic() - started, 2)
             log.bind(
                 routes=len(results),
                 events=sum(item.events for item in results),
                 incidents=sum(item.incidents for item in results),
                 errors=sum(1 for item in results if item.error),
+                failed=sum(item.failed for item in results),
                 duration_seconds=duration,
             ).info("CloudWatch polling pass completed")
             if args.once:

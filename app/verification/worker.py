@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import time
 
+from app.code_fix.kill_switch import platform_kill_switch_active
 from app.config import settings
 from app.verification.service import verify_pending
 from observability.logging import get_logger
@@ -16,6 +17,12 @@ def main() -> None:
     args = parser.parse_args()
 
     while True:
+        if platform_kill_switch_active():
+            log.info("platform kill switch active; verification worker paused")
+            if args.once:
+                return
+            time.sleep(max(1, settings.verification_poll_interval_seconds))
+            continue
         try:
             results = verify_pending()
             for result in results:
@@ -23,7 +30,7 @@ def main() -> None:
         except Exception:
             log.exception("verification pass failed; will retry")
             if args.once:
-                raise
+                return
         if args.once:
             return
         time.sleep(settings.verification_poll_interval_seconds)

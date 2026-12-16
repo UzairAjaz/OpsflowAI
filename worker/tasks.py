@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
+from app.code_fix.kill_switch import platform_kill_switch_active
 from db.models import Incident, ProcessedAlert
 from db.session import SessionLocal
 from db.tenant_context import set_tenant_context
@@ -43,6 +44,11 @@ def handle_new_alert(
     graph=None,
     tenant_id: str | None = None,
 ) -> dict:
+    if platform_kill_switch_active():
+        get_logger(stage="worker").info(
+            "new alert job skipped; platform kill switch is active"
+        )
+        return {"status": "paused", "incident_id": ""}
     resolved_tenant = (tenant_id or "").strip() or None
     if resolved_tenant is None:
         # Resolve the trusted tenant from the already-ingested alert row, not
@@ -125,6 +131,11 @@ def handle_new_alert(
 
 def run_code_fix_job(incident_id: str, tenant_id: str | None = None) -> dict:
     """RQ entry point for a UI-requested code-fix retry."""
+    if platform_kill_switch_active():
+        return {
+            "status": "platform_kill_switch",
+            "incident_id": incident_id,
+        }
     from app.code_fix.runner import run_code_fix
 
     return run_code_fix(uuid.UUID(incident_id), tenant_id=tenant_id)
