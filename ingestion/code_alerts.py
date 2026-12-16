@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ntpath
 import os
 import uuid
 from dataclasses import dataclass
@@ -43,6 +44,16 @@ def _apply_repo_prefix(path: str, repo_path: str) -> str:
     return path.lstrip("/")
 
 
+def _is_windows_absolute(path: str) -> bool:
+    normalized = path.replace("\\", "/")
+    return (
+        len(normalized) >= 3
+        and normalized[0].isalpha()
+        and normalized[1] == ":"
+        and normalized[2] == "/"
+    )
+
+
 def normalize_repo_path(file_path: str, repo_root: str | None, repo_path: str = "") -> str:
     """Convert a local or container path into a repository-relative path."""
     if not file_path:
@@ -53,23 +64,34 @@ def normalize_repo_path(file_path: str, repo_root: str | None, repo_path: str = 
         if normalized.startswith(container_root):
             return _apply_repo_prefix(normalized[len(container_root) :], repo_path)
 
-    if not os.path.isabs(file_path):
+    windows_absolute = _is_windows_absolute(file_path)
+    if not os.path.isabs(file_path) and not windows_absolute:
         return _apply_repo_prefix(normalized, repo_path)
 
     if repo_root:
         root = repo_root.replace("\\", "/").rstrip("/")
         candidate = normalized
-        if os.name == "nt":
-            candidate = os.path.normpath(file_path)
-            root = os.path.normpath(repo_root)
-        try:
-            relative = os.path.relpath(candidate, root)
-        except ValueError:
-            relative = normalized
-        if not relative.startswith(".."):
-            normalized = relative.replace("\\", "/")
+        if windows_absolute or _is_windows_absolute(repo_root):
+            # Windows-style paths must normalize identically on every OS.
+            candidate = ntpath.normpath(normalized.replace("/", "\\"))
+            root = ntpath.normpath(repo_root.replace("/", "\\"))
+            try:
+                relative = ntpath.relpath(candidate, root)
+            except ValueError:
+                relative = normalized
         else:
-            normalized = os.path.basename(normalized)
+            if os.name == "nt":
+                candidate = os.path.normpath(file_path)
+                root = os.path.normpath(repo_root)
+            try:
+                relative = os.path.relpath(candidate, root)
+            except ValueError:
+                relative = normalized
+        normalized = (
+            relative.replace("\\", "/")
+            if not relative.startswith("..")
+            else os.path.basename(normalized)
+        )
     else:
         normalized = os.path.basename(normalized)
 

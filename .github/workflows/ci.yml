@@ -97,7 +97,6 @@ jobs:
       AWS_DEFAULT_REGION: us-east-1
       AWS_REGION: us-east-1
       AWS_EC2_METADATA_DISABLED: "true"
-      AWS_PROFILE: ""
       SQS_ALERT_QUEUE_URL: ""
       SMTP_HOST: ""
       SMTP_EMAIL: ""
