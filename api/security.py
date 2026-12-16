@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import time
 
 from app.config import settings
 
 SIGNATURE_HEADER = settings.webhook_signature_header
+SLACK_MAX_CLOCK_SKEW_SECONDS = 300
 
 def _digest(secret: str, body: bytes) -> str:
     return hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
@@ -26,13 +28,26 @@ def verify_hmac_sha256(secret: str, body: bytes, signature_header: str | None) -
 def verify_slack_signature(
     signing_secret: str, timestamp: str | None, body: bytes, signature: str | None
 ) -> bool:
+    """Verify a Slack request signature, failing closed on missing config.
 
+    Slack signs ``v0:{timestamp}:{raw_body}`` with the app signing secret.
+    Reject missing secrets, missing headers, malformed timestamps, stale
+    requests outside the 5-minute clock-skew window, and invalid signatures.
+    """
     if not signing_secret:
-        return True
+        return False
     if not timestamp or not signature:
         return False
+    try:
+        request_timestamp = int(timestamp)
+    except (TypeError, ValueError):
+        return False
+    if abs(int(time.time()) - request_timestamp) > SLACK_MAX_CLOCK_SKEW_SECONDS:
+        return False
     base = b"v0:" + timestamp.encode() + b":" + body
-    expected = "v0=" + hmac.new(signing_secret.encode(), base, hashlib.sha256).hexdigest()
+    expected = "v0=" + hmac.new(
+        signing_secret.encode(), base, hashlib.sha256
+    ).hexdigest()
     return hmac.compare_digest(expected, signature)
 
 def parse_tenant_api_keys(raw: str) -> dict[str, str]:

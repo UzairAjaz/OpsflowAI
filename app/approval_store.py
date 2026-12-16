@@ -5,6 +5,10 @@ from sqlalchemy.exc import IntegrityError
 from db.models import ApprovalTokenUse
 from db.session import SessionLocal
 
+def is_approval_token_used(token_id: str) -> bool:
+    with SessionLocal() as session:
+        return session.get(ApprovalTokenUse, token_id) is not None
+
 def consume_approval_token(
     *,
     token_id: str,
@@ -33,4 +37,4 @@ def consume_approval_token(
             return False
     return True
 
-__all__ = ["consume_approval_token"]
+__all__ = ["consume_approval_token", "is_approval_token_used"]

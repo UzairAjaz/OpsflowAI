@@ -59,6 +59,9 @@ def build_slack_blocks(summary: dict) -> list[dict]:
     blocks.append(
         {
             "type": "actions",
+            # Slack returns block_id in interaction payloads, allowing the
+            # approval endpoint to strictly bind the click to a workspace.
+            "block_id": f"opsflow-tenant:{summary.get('tenant_id') or 'unknown'}",
             "elements": [
                 {
                     "type": "button",
@@ -333,7 +336,7 @@ def dispatch_escalation(
 
 def send_gmail_event(
     *,
-    event: Literal["pr_created", "resolved", "regressed"],
+    event: Literal["pr_created", "resolved", "resurfaced"],
     incident,
     pr_url: str | None = None,
     revert_pr_url: str | None = None,
@@ -357,7 +360,7 @@ def send_gmail_event(
     subject_by_event = {
         "pr_created": "PR created",
         "resolved": "Incident resolved",
-        "regressed": "Regression detected",
+        "resurfaced": "Issue resurfaced",
     }
     pr_number = getattr(incident, "pr_number", None)
     review_url = revert_pr_url or pr_url or getattr(incident, "pr_url", None)

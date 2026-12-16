@@ -97,6 +97,7 @@ def main() -> None:
         thread_id=thread_id,
         approved=approved,
         approver=settings.demo_approver,
+        source="cli",
         graph=graph,
     )
     print(f"\nDecision: {'APPROVED' if approved else 'REJECTED'}")

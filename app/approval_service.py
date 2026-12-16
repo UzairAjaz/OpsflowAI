@@ -16,7 +16,15 @@ def is_pending(*, thread_id: str, graph=None) -> bool:
     snapshot = compiled.get_state({"configurable": {"thread_id": thread_id}})
     return snapshot.next == ("approval",)
 
-def resume_incident(*, thread_id: str, approved: bool, approver: str, graph=None) -> dict:
+def resume_incident(
+    *,
+    thread_id: str,
+    approved: bool,
+    approver: str,
+    source: str = "web",
+    reason: str | None = None,
+    graph=None,
+) -> dict:
     compiled = graph if graph is not None else _default_graph()
     config = {"configurable": {"thread_id": thread_id}}
 
@@ -50,6 +58,8 @@ def resume_incident(*, thread_id: str, approved: bool, approver: str, graph=None
                                 "thread_id": thread_id,
                                 "approved": approved,
                                 "approver": approver,
+                                "source": source,
+                                "reason": (reason or "").strip()[:1000],
                             },
                         )
                     )
@@ -58,12 +68,14 @@ def resume_incident(*, thread_id: str, approved: bool, approver: str, graph=None
         pass
 
     get_logger(stage="approval", thread_id=thread_id).info(
-        f"{'approved' if approved else 'rejected'} by {approver}"
+        f"{'approved' if approved else 'rejected'} by {approver} via {source}"
     )
     return {
         "status": "resumed",
         "thread_id": thread_id,
         "approved": approved,
         "approver": approver,
+        "source": source,
+        "reason": (reason or "").strip()[:1000],
         "graph_status": result.get("status") if isinstance(result, dict) else None,
     }
