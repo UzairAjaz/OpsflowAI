@@ -4,7 +4,9 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
@@ -17,17 +19,27 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from pgvector.sqlalchemy import Vector
 
 from db.base import Base
+
+ROUTING_FALLBACKS = ("project_branch", "manual_review", "analysis_only")
+ROUTING_SOURCES = ("exact_match", "environment_match", "fallback", "unmapped")
 
 class Tenant(Base):
 
     __tablename__ = "tenants"
 
     tenant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    name: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    slug: Mapped[str] = mapped_column(String(96), nullable=False, unique=True, index=True)
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="active", server_default="active"
+    )
+    plan: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="free", server_default="free"
+    )
     settings: Mapped[dict] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
@@ -65,6 +77,7 @@ class User(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
+    # Legacy/default workspace. Membership is the authoritative multi-tenant link.
     tenant_id: Mapped[str] = mapped_column(
         String(64),
         ForeignKey("tenants.tenant_id", ondelete="CASCADE"),
@@ -72,20 +85,217 @@ class User(Base):
         index=True,
     )
     email: Mapped[str] = mapped_column(String(255), nullable=False)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(128))
+    # Kept for backward compatibility. Membership.role is authoritative.
     role: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="developer", server_default="developer"
+        String(32), nullable=False, default="admin", server_default="admin"
     )
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
+    is_platform_admin: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    # Incremented whenever sessions must be revoked (role/member/password/workspace changes).
+    token_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failed_login_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    __table_args__ = (
+        Index("uq_users_email_lower", func.lower(email), unique=True),
+    )
+
+
+class Membership(Base):
+
+    __tablename__ = "memberships"
+
+    membership_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("tenants.tenant_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    role: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="viewer", server_default="viewer"
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="active", server_default="active"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "tenant_id", name="uq_memberships_user_tenant"),
+        Index("ix_memberships_tenant_role", "tenant_id", "role"),
+    )
+
+
+class Invitation(Base):
+
+    __tablename__ = "invitations"
+
+    invitation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("tenants.tenant_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    role: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="viewer", server_default="viewer"
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    invited_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="SET NULL")
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
     __table_args__ = (
-        UniqueConstraint("tenant_id", "email", name="uq_users_tenant_email"),
+        Index("ix_invitations_tenant_email", "tenant_id", "email"),
     )
+
+
+class PasswordResetToken(Base):
+
+    __tablename__ = "password_reset_tokens"
+
+    token_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class EmailVerificationToken(Base):
+
+    __tablename__ = "email_verification_tokens"
+
+    token_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class RefreshToken(Base):
+
+    __tablename__ = "refresh_tokens"
+
+    token_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("tenants.tenant_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    user_agent: Mapped[str | None] = mapped_column(String(512))
+    ip: Mapped[str | None] = mapped_column(String(64))
+
+
+class TenantSetting(Base):
+
+    __tablename__ = "tenant_settings"
+
+    tenant_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("tenants.tenant_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    value: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+    updated_by: Mapped[str | None] = mapped_column(String(255))
 
 class Rulebook(Base):
 
@@ -191,6 +401,14 @@ class AuditLog(Base):
     )
     action: Mapped[str] = mapped_column(String(64), nullable=False)
     actor: Mapped[str] = mapped_column(String(255), nullable=False)
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.user_id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    ip: Mapped[str | None] = mapped_column(String(64))
+    user_agent: Mapped[str | None] = mapped_column(String(512))
     details: Mapped[dict] = mapped_column(
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
@@ -238,6 +456,11 @@ class ProcessedAlert(Base):
 
     __table_args__ = (
         Index("ix_processed_alerts_incident_id", "incident_id"),
+        UniqueConstraint(
+            "tenant_id",
+            "alerts_signature",
+            name="uq_processed_alerts_tenant_signature",
+        ),
     )
 
 class RepositoryMapping(Base):
@@ -262,8 +485,31 @@ class RepositoryMapping(Base):
     language: Mapped[str] = mapped_column(
         String(32), nullable=False, default="python", server_default="python"
     )
-    base_branch: Mapped[str] = mapped_column(
+    target_branch: Mapped[str] = mapped_column(
         String(64), nullable=False, default="main", server_default="main"
+    )
+    routing_fallback: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="project_branch",
+        server_default="project_branch",
+    )
+    github_installation_id: Mapped[int | None] = mapped_column(BigInteger)
+    ingestion_mode: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="cloudwatch_poll",
+        server_default="cloudwatch_poll",
+    )
+    ingestion_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="pending",
+        server_default="pending",
+    )
+    ingestion_last_error: Mapped[str | None] = mapped_column(Text)
+    last_ingested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
     )
     log_group: Mapped[str | None] = mapped_column(String(255))
     test_command: Mapped[str | None] = mapped_column(Text)
@@ -285,7 +531,159 @@ class RepositoryMapping(Base):
 
     __table_args__ = (
         UniqueConstraint("tenant_id", "service", name="uq_repository_mappings_tenant_service"),
+        CheckConstraint(
+            "routing_fallback IN ('project_branch', 'manual_review', 'analysis_only')",
+            name="ck_repository_mappings_routing_fallback",
+        ),
     )
+
+    routes: Mapped[list["ProjectEnvironmentRoute"]] = relationship(
+        back_populates="mapping",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class ProjectEnvironmentRoute(Base):
+
+    __tablename__ = "project_environment_routes"
+
+    route_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    mapping_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("repository_mappings.mapping_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    tenant_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    environment: Mapped[str | None] = mapped_column(String(64))
+    source_log_group: Mapped[str] = mapped_column(String(512), nullable=False)
+    target_branch: Mapped[str] = mapped_column(
+        String(255), nullable=False, default="main", server_default="main"
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    mapping: Mapped["RepositoryMapping"] = relationship(back_populates="routes")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "mapping_id",
+            "source_log_group",
+            name="uq_project_routes_mapping_log_group",
+        ),
+        Index(
+            "ix_project_environment_routes_tenant_log_group",
+            "tenant_id",
+            "source_log_group",
+        ),
+    )
+
+
+class IngestionCursor(Base):
+
+    __tablename__ = "ingestion_cursors"
+
+    route_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("project_environment_routes.route_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("tenants.tenant_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    last_event_timestamp: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    last_event_id: Mapped[str | None] = mapped_column(String(128))
+    last_polled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+
+class ProjectCredential(Base):
+
+    __tablename__ = "project_credentials"
+
+    credential_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("tenants.tenant_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("repository_mappings.mapping_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    provider: Mapped[str] = mapped_column(String(32), nullable=False, default="aws")
+    credential_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    encrypted_payload: Mapped[str] = mapped_column(Text, nullable=False)
+    nonce: Mapped[str] = mapped_column(String(64), nullable=False)
+    key_version: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="v1", server_default="v1"
+    )
+    credential_metadata: Mapped[dict] = mapped_column(
+        "metadata",
+        JSONB,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.user_id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+    last_validated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "project_id",
+            "provider",
+            name="uq_project_credentials_project_provider",
+        ),
+        Index(
+            "ix_project_credentials_tenant_project",
+            "tenant_id",
+            "project_id",
+        ),
+    )
+
 
 class Incident(Base):
 
@@ -323,6 +721,9 @@ class Incident(Base):
         ForeignKey("repository_mappings.mapping_id", ondelete="SET NULL"),
         nullable=True,
     )
+    resolved_target_branch: Mapped[str | None] = mapped_column(String(255))
+    route_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    routing_source: Mapped[str | None] = mapped_column(String(32))
     fix_status: Mapped[str | None] = mapped_column(String(32))
     fix_error: Mapped[str | None] = mapped_column(Text)
     branch_name: Mapped[str | None] = mapped_column(String(255))
@@ -361,6 +762,11 @@ class Incident(Base):
         Index("ix_incidents_tenant_created_at", "tenant_id", "created_at"),
         Index("ix_incidents_status_created_at", "status", "created_at"),
         Index("ix_incidents_service_created_at", "service", "created_at"),
+        CheckConstraint(
+            "routing_source IS NULL OR routing_source IN "
+            "('exact_match', 'environment_match', 'fallback', 'unmapped')",
+            name="ck_incidents_routing_source",
+        ),
     )
 
 class ExecutionLog(Base):
@@ -369,6 +775,12 @@ class ExecutionLog(Base):
 
     execution_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    tenant_id: Mapped[str | None] = mapped_column(
+        String(64),
+        ForeignKey("tenants.tenant_id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
     )
     incident_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("incidents.incident_id"), nullable=True
@@ -399,7 +811,10 @@ class FixOutcome(Base):
         UUID(as_uuid=True), ForeignKey("incidents.incident_id"), nullable=True
     )
     tenant_id: Mapped[str | None] = mapped_column(
-        String(64), nullable=True, index=True
+        String(64),
+        ForeignKey("tenants.tenant_id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
     )
     remediation_id: Mapped[str] = mapped_column(String(128), nullable=False)
     params: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)

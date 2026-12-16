@@ -84,6 +84,9 @@ class Settings(BaseSettings):
     verification_log_file: str = Field(default="")
     verification_window_minutes: int = Field(default=15)
     verification_poll_interval_seconds: int = Field(default=60)
+    verification_filter_pattern: str = Field(
+        default='{ ($.level = "ERROR" || $.level = "CRITICAL" || $.level = "FATAL" || $.level = "EXCEPTION") }'
+    )
 
     api_host: str = Field(default="0.0.0.0")
     api_port: int = Field(default=8000)
@@ -169,7 +172,47 @@ class Settings(BaseSettings):
     dev_tenant_id: str = Field(default="retriva")
     auth_jwt_secret: str = Field(default="opsflow-dev-jwt-secret-change-me-please")
     auth_jwt_algorithm: Literal["HS256", "HS384", "HS512"] = Field(default="HS256")
-    auth_token_ttl_minutes: int = Field(default=60)
+    auth_token_ttl_minutes: int = Field(default=30)
+    auth_refresh_token_ttl_days: int = Field(default=30)
+    auth_cookie_name: str = Field(default="opsflow_refresh")
+    auth_cookie_secure: bool = Field(default=False)
+    auth_cookie_samesite: Literal["lax", "strict", "none"] = Field(default="lax")
+    auth_cookie_domain: str = Field(default="")
+    auth_password_min_length: int = Field(default=12)
+    auth_login_rate_limit_per_minute: int = Field(default=10)
+    auth_max_failed_attempts: int = Field(default=5)
+    auth_lockout_minutes: int = Field(default=15)
+    auth_require_email_verification: bool = Field(default=False)
+    auth_email_token_ttl_hours: int = Field(default=24)
+    auth_password_reset_ttl_minutes: int = Field(default=30)
+    auth_invitation_ttl_hours: int = Field(default=72)
+    app_public_url: str = Field(default="http://127.0.0.1:5173")
+
+    # Project credential encryption (AES-256-GCM). Generate a 32-byte base64 key.
+    secrets_encryption_key: str = Field(default="")
+    secrets_key_version: str = Field(default="v1")
+    aws_validation_timeout_seconds: int = Field(default=15)
+    # Public AWS account that tenants grant sts:AssumeRole to.
+    opsflow_aws_account_id: str = Field(default="")
+
+    # Phase 3 per-tenant CloudWatch polling
+    ingestion_poll_interval_seconds: int = Field(default=60)
+    ingestion_initial_lookback_minutes: int = Field(default=10)
+    ingestion_max_events_per_poll: int = Field(default=200)
+    ingestion_filter_pattern: str = Field(
+        default='{ ($.level = "ERROR" || $.level = "CRITICAL" || $.level = "FATAL" || $.level = "EXCEPTION") }'
+    )
+    ingestion_run_code_fix: bool = Field(default=True)
+    ingestion_fix_workers: int = Field(default=2)
+    # Local/demo only: use the platform AWS profile when a project has no
+    # stored credential. Never enable this in production.
+    ingestion_platform_fallback: bool = Field(default=False)
+    # Trusted identity for the legacy single-tenant SQS alert queue. These
+    # values override tenant_id/service/route fields found in message bodies.
+    sqs_alert_tenant_id: str = Field(default="retriva")
+    sqs_alert_service: str = Field(default="retriva-api")
+    sqs_alert_environment: str = Field(default="")
+    sqs_alert_log_group: str = Field(default="")
 
     demo_tenant_id: str = Field(default="retriva")
     demo_tenant_name: str = Field(default="Retriva")
@@ -223,6 +266,12 @@ class Settings(BaseSettings):
             problems.append("APPROVAL_TOKEN_SECRET must be changed")
         if self.auth_jwt_secret == "opsflow-dev-jwt-secret-change-me-please":
             problems.append("AUTH_JWT_SECRET must be changed")
+        if not self.auth_cookie_secure:
+            problems.append("AUTH_COOKIE_SECURE must be true in production")
+        if not self.secrets_encryption_key:
+            problems.append("SECRETS_ENCRYPTION_KEY must be set")
+        if self.ingestion_platform_fallback:
+            problems.append("INGESTION_PLATFORM_FALLBACK must be false in production")
         if "opsflow:opsflow@" in self.database_url:
             problems.append("DATABASE_URL must not use default demo credentials")
         if problems:

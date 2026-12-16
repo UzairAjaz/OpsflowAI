@@ -4,7 +4,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from db.models import SystemSetting
+from db.models import SystemSetting, TenantSetting
 
 GLOBAL_CODE_FIX_KEY = "code_fix.global_enabled"
 ANALYSIS_ONLY_KEY = "code_fix.analysis_only"
@@ -14,8 +14,19 @@ def get_setting(
     session: Session,
     key: str,
     default: Any = None,
+    *,
+    tenant_id: str | None = None,
 ) -> Any:
-    row = session.get(SystemSetting, key)
+    """Read a platform or tenant-scoped setting.
+
+    Passing ``tenant_id`` reads the tenant_settings table. Omitting it keeps the
+    legacy platform-level system_settings lookup used by local/CLI tooling.
+    """
+    row: SystemSetting | TenantSetting | None
+    if tenant_id:
+        row = session.get(TenantSetting, (tenant_id, key))
+    else:
+        row = session.get(SystemSetting, key)
     if row is None or not isinstance(row.value, dict):
         return default
     if "enabled" in row.value:
@@ -23,8 +34,14 @@ def get_setting(
     return row.value
 
 
-def get_bool(session: Session, key: str, default: bool) -> bool:
-    value = get_setting(session, key, default)
+def get_bool(
+    session: Session,
+    key: str,
+    default: bool,
+    *,
+    tenant_id: str | None = None,
+) -> bool:
+    value = get_setting(session, key, default, tenant_id=tenant_id)
     if value is None:
         return default
     return bool(value)
@@ -36,12 +53,29 @@ def set_bool(
     enabled: bool,
     actor: str | None = None,
     reason: str | None = None,
-) -> SystemSetting:
-    row = session.get(SystemSetting, key)
+    *,
+    tenant_id: str | None = None,
+) -> SystemSetting | TenantSetting:
     payload: dict[str, Any] = {"enabled": bool(enabled)}
     if reason:
         payload["reason"] = reason[:1000]
 
+    if tenant_id:
+        row = session.get(TenantSetting, (tenant_id, key))
+        if row is None:
+            row = TenantSetting(
+                tenant_id=tenant_id,
+                key=key,
+                value=payload,
+                updated_by=actor,
+            )
+            session.add(row)
+        else:
+            row.value = payload
+            row.updated_by = actor
+        return row
+
+    row = session.get(SystemSetting, key)
     if row is None:
         row = SystemSetting(key=key, value=payload, updated_by=actor)
         session.add(row)
