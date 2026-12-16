@@ -24,9 +24,13 @@ cache, and LLM run locally.
 | **Phase 2A** — SQS ingestion and local state | ✅ COMPLETE | Local consumer, Postgres incidents, Retriva mapping, kill switch |
 | **Phase 2B** — Code-fix vertical slice | ✅ COMPLETE | Ollama patch, validation, Draft PR #4, CI passed |
 | **Phase 3A** — Post-merge verification | ⚠️ CODE COMPLETE | Awaiting PR #4 merge for a live test |
-| **Phase 3B** — Draft revert flow | ⚠️ CODE COMPLETE | Implemented; needs a real regression/CI failure to exercise |
+| **Phase 3B** — Draft revert flow | ⚠️ CODE COMPLETE | Implemented; needs a real resurfacing/CI failure to exercise |
 | **Phase 3C** — Gmail notifications | ⚠️ CODE COMPLETE | `SMTP_EMAIL` / `SMTP_APP_PASSWORD` still needed |
 | **Phase 3D** — Hardening | ✅ COMPLETE | Retries, restart script, healthcheck |
+| **SaaS Phase 1** — Auth & multi-tenancy | ✅ COMPLETE | Signup/login, memberships, tenant settings, RLS policies, auth guard |
+| **SaaS Phase 2** — Onboarding & credentials | ✅ COMPLETE | Setup wizard, encrypted AWS credentials, Help & setup page |
+| **SaaS Phase 3** — Ingestion & remediation | ✅ COMPLETE | Per-tenant CloudWatch polling, cursors, per-project verification and GitHub installation IDs |
+| **SaaS Phase 4** — Team & hardening | ✅ COMPLETE | Team invitations, password reset, audit log, workspace export/delete, security headers |
 
 ---
 
@@ -133,14 +137,39 @@ python -m venv .venv
 Copy-Item .env.example .env
 ```
 
-Run the local API/worker once Phase 2B is implemented:
+Run the local API and the UI:
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn api.main:app --host 127.0.0.1 --port 8000
-.\.venv\Scripts\python.exe -m worker.consumers.alert_consumer
+cd ui
+npm run dev
 ```
 
-### Phase 2A local ingestion
+Open `http://127.0.0.1:5173` and choose **Create a workspace**. Existing
+single-tenant users have no password hash yet; set one with:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.set_password --email admin@example.com
+```
+
+See [`docs/10-auth-and-tenancy.md`](./docs/10-auth-and-tenancy.md) for the
+workspace, session, and RLS model.
+
+### SaaS ingestion worker
+
+For projects created through the setup wizard, run the per-tenant polling
+worker:
+
+```powershell
+.\.venv\Scripts\python.exe -m worker.ingestion.cloudwatch_worker
+# One pass without code fixes
+.\.venv\Scripts\python.exe -m worker.ingestion.cloudwatch_worker --once --skip-fix
+```
+
+See [`docs/11-ingestion-worker.md`](./docs/11-ingestion-worker.md) for cursor,
+credential, and verification details.
+
+### Legacy Phase 2A local ingestion
 
 ```powershell
 docker compose up -d postgres redis
@@ -229,9 +258,13 @@ PLAN.md                 Master plan and zero-cost architecture
 ## Documentation
 
 - [`PLAN.md`](./PLAN.md) — master plan, architecture, and phase tracker
-- [`docs/CONFIGURATION_GUIDE.md`](./docs/CONFIGURATION_GUIDE.md) — environment configuration
-- [`docs/PHASE_1_TASK_1_JSON_LOGGING.md`](./docs/PHASE_1_TASK_1_JSON_LOGGING.md) — Retriva logging task
-- [`docs/BASELINE_TEST_RESULT.md`](./docs/BASELINE_TEST_RESULT.md) — pre-GitOps baseline
+- [`docs/README.md`](./docs/README.md) — full user, setup, and operations guide index
+- [`docs/04-setup-guide.md`](./docs/04-setup-guide.md) — local, AWS, GitHub App, and Ollama setup
+- [`docs/08-security.md`](./docs/08-security.md) — security model and hardening notes
+- [`docs/10-auth-and-tenancy.md`](./docs/10-auth-and-tenancy.md) — auth, workspaces, and RLS
+- [`docs/11-ingestion-worker.md`](./docs/11-ingestion-worker.md) — per-tenant CloudWatch polling
+- [`docs/12-team-and-hardening.md`](./docs/12-team-and-hardening.md) — team operations and production hardening
+- [`docs/13-architecture-explained.md`](./docs/13-architecture-explained.md) — plain-English architecture overview
 
 ---
 

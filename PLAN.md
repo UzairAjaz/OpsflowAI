@@ -233,9 +233,13 @@ or API Gateway is allowed. Therefore:
 | **Phase 2A** — SQS ingestion and local state | ✅ COMPLETE | Local consumer, Postgres incident store, Retriva mapping, kill switch; real message verified |
 | **Phase 2B** — Code-fix vertical slice | ✅ COMPLETE | GitHub App fetch, Ollama patch, validation, Draft PR #4, CI passed |
 | **Phase 3A** — Post-merge verification | ⚠️ CODE COMPLETE — LIVE TEST BLOCKED | Verification worker works; PR #4 is still OPEN, not merged |
-| **Phase 3B** — Draft revert flow | ⚠️ CODE COMPLETE — NOT EXERCISED | CI-failure and regression paths implemented; needs a real merged regression |
+| **Phase 3B** — Draft revert flow | ⚠️ CODE COMPLETE — NOT EXERCISED | CI-failure and resurfacing paths implemented; needs a real merged resurfacing |
 | **Phase 3C** — Gmail notifications | ⚠️ CODE COMPLETE — CREDENTIALS NEEDED | `SMTP_EMAIL` / `SMTP_APP_PASSWORD` not configured |
 | **Phase 3D** — Hardening | ✅ COMPLETE | Retries, restart script, and healthcheck implemented |
+| **SaaS Phase 1** — Auth & multi-tenancy | ✅ COMPLETE | Signup/login, memberships, tenant-scoped settings, RLS policies, auth guard |
+| **SaaS Phase 2** — Onboarding & credentials | ✅ COMPLETE | Setup wizard, encrypted AWS credentials, Help & setup page |
+| **SaaS Phase 3** — Ingestion & remediation | ✅ COMPLETE | Per-tenant CloudWatch polling, cursors, per-project verification and GitHub installation IDs |
+| **SaaS Phase 4** — Team & hardening | ✅ COMPLETE | Team invitations, password reset, audit log, workspace export/delete, security headers |
 
 ### Phase 1B scope — minimal zero-cost AWS messaging stack
 
@@ -293,7 +297,7 @@ the `api_server.py` fix.
 
 - [x] Post-merge verification worker (`app/verification/`).
 - [x] 15-minute CloudWatch or file-log verification window.
-- [x] `resolved` / `regressed` incident states.
+- [x] `resolved` / `resurfaced` incident states.
 - [x] Draft revert PR flow (`app/revert/`).
 - [x] Gmail App Password notifications (`SMTP_EMAIL` / `SMTP_APP_PASSWORD`).
 - [x] Retries for GitHub and Ollama calls.
