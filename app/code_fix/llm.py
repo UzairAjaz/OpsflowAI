@@ -1,51 +1,94 @@
 from __future__ import annotations
 
 import difflib
-import json
-import re
-import time
 from typing import Any
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from app.config import settings
 from app.code_fix.context import CodeContext
+from app.config import settings
+from app.llm_guardrails import (
+    AttemptFailure,
+    LLMGuardrailError,
+    StrictLLMModel,
+    build_correction_prompt,
+    parse_model_json,
+    run_with_validation,
+)
 from observability.logging import get_logger
 
 log = get_logger(stage="code_fix.llm")
 
-_FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
+
+class PatchGenerationError(LLMGuardrailError):
+    """Raised when a valid patch cannot be generated from the LLM."""
 
 
-class PatchGenerationError(RuntimeError):
-    pass
+class CodePatch(StrictLLMModel):
+    model_config = ConfigDict(
+        extra="forbid",
+        strict=True,
+        validate_assignment=True,
+        str_strip_whitespace=False,
+    )
 
-
-class CodePatch(BaseModel):
-    file_path: str
+    file_path: str = Field(min_length=1, max_length=512)
     unified_diff: str = ""
     search: str = ""
     replace: str = ""
-    explanation: str
-    test_plan: list[str] = Field(default_factory=list)
+    explanation: str = Field(min_length=1, max_length=4000)
+    test_plan: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("file_path")
+    @classmethod
+    def _clean_file_path(cls, value: str) -> str:
+        cleaned = value.strip().replace("\\", "/")
+        while cleaned.startswith("./"):
+            cleaned = cleaned[2:]
+        if not cleaned:
+            raise ValueError("file_path must not be empty")
+        return cleaned
+
+    @field_validator("explanation")
+    @classmethod
+    def _clean_explanation(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("explanation must not be empty")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _validate_patch_shape(self) -> "CodePatch":
+        has_diff = bool(self.unified_diff.strip())
+        has_search = bool(self.search.strip())
+        has_replace = bool(self.replace.strip())
+        if has_search != has_replace:
+            raise ValueError("search and replace must be provided together")
+        if not has_diff and not (has_search and has_replace):
+            raise ValueError(
+                "provide either a non-empty unified_diff or both search and replace"
+            )
+        return self
 
 
 def _system_prompt() -> str:
     return """You are a senior Python engineer fixing one production error.
 
-Return ONLY valid JSON with this exact shape:
+Return ONLY one valid JSON object with this exact shape:
 {
   "file_path": "relative/path.py",
+  "unified_diff": "",
   "search": "exact existing code lines copied from the file",
   "replace": "replacement code lines",
   "explanation": "short root-cause and fix explanation",
-  "test_plan": ["..."],
+  "test_plan": ["..."]
 }
 
 Rules:
-- Make the smallest safe change that fixes the reported error.
-- `search` MUST be copied exactly from the file and occur exactly once.
+- Allowed keys exactly: file_path, unified_diff, search, replace, explanation, test_plan. Do not add extra keys.
+- Provide either a non-empty `unified_diff`, OR both `search` and `replace`.
+- `search` MUST be copied exactly from the file (including original indentation) and occur exactly once.
 - Do not include line-number prefixes in `search` or `replace`.
 - Do not change CI workflows, secrets, auth, migrations, dependencies, or unrelated files.
 - Do not wrap the JSON in Markdown fences.
@@ -80,15 +123,30 @@ text without the displayed line-number prefix.
 """
 
 
+def _schema_hint(context: CodeContext) -> str:
+    return (
+        "Allowed JSON keys exactly: file_path, unified_diff, search, replace, "
+        f"explanation, test_plan. file_path must equal {context.file_path!r}. "
+        "Provide either a non-empty unified_diff or both search and replace "
+        "(preserving original indentation). No markdown fences or extra keys."
+    )
+
+
 def _parse_content(content: str) -> CodePatch:
-    text = _FENCE.sub("", content.strip())
     try:
-        data = json.loads(text)
-    except json.JSONDecodeError as exc:
-        raise PatchGenerationError(f"model returned invalid JSON: {exc}") from exc
-    if "diff" in data and "unified_diff" not in data:
-        data["unified_diff"] = data["diff"]
-    return CodePatch.model_validate(data)
+        return parse_model_json(CodePatch, content)
+    except ValidationError as exc:
+        raise PatchGenerationError(
+            f"model returned invalid JSON/schema: {exc}",
+            attempts=1,
+            failures=[
+                AttemptFailure(
+                    attempt=1,
+                    category="validation_error",
+                    message=str(exc)[:1000],
+                )
+            ],
+        ) from exc
 
 
 def _build_diff(context: CodeContext, patch: CodePatch) -> CodePatch:
@@ -118,65 +176,117 @@ def _build_diff(context: CodeContext, patch: CodePatch) -> CodePatch:
     return patch.model_copy(update={"unified_diff": diff})
 
 
+def _validate_patch_output(context: CodeContext, content: str) -> CodePatch:
+    patch = parse_model_json(CodePatch, content)
+    if patch.file_path != context.file_path:
+        raise ValueError(
+            f"file_path must equal the incident file {context.file_path!r}; "
+            f"got {patch.file_path!r}"
+        )
+    return _build_diff(context, patch)
+
+
+def _correction_prompt(context: CodeContext):
+    def build(failure: AttemptFailure) -> str:
+        return build_correction_prompt(
+            errors=failure.validation_errors,
+            error_message="" if failure.validation_errors else failure.message,
+            schema_hint=_schema_hint(context),
+            previous_output=failure.raw_output,
+            extra_instructions=(
+                "Preserve original indentation in search/replace. Return raw JSON "
+                "only, with no extra keys."
+            ),
+        )
+
+    return build
+
+
 def generate_patch(context: CodeContext, error: dict[str, Any]) -> CodePatch:
     url = f"{settings.ollama_base_url.rstrip('/')}/api/chat"
-    last_error = ""
+    base_messages = [
+        {"role": "system", "content": _system_prompt()},
+        {"role": "user", "content": _user_prompt(context, error)},
+    ]
+    max_attempts = max(1, int(settings.ollama_retry_attempts))
+    schema_format = {"enabled": True}
 
-    for attempt in range(1, max(1, settings.ollama_retry_attempts) + 1):
-        messages = [
-            {"role": "system", "content": _system_prompt()},
-            {"role": "user", "content": _user_prompt(context, error)},
-        ]
-        if last_error:
-            messages.append(
-                {
-                    "role": "user",
-                    "content": (
-                        "Your previous answer was invalid: "
-                        f"{last_error}. Return only the required JSON."
-                    ),
-                }
+    def invoke(attempt: int, messages: list[dict[str, Any]]) -> str:
+        payload: dict[str, Any] = {
+            "model": settings.ollama_code_model,
+            "messages": messages,
+            "stream": False,
+            "format": (
+                CodePatch.model_json_schema()
+                if schema_format["enabled"]
+                else "json"
+            ),
+            "options": {
+                "temperature": 0,
+                "num_ctx": 8192,
+                "num_predict": 1200,
+            },
+        }
+        response = httpx.post(
+            url,
+            json=payload,
+            timeout=settings.ollama_code_timeout_seconds,
+        )
+        if schema_format["enabled"] and response.status_code in {400, 422}:
+            log.bind(
+                model=settings.ollama_code_model,
+                attempt=attempt,
+                status_code=response.status_code,
+            ).warning(
+                "Ollama rejected JSON schema format; falling back to json mode"
             )
-
-        try:
+            schema_format["enabled"] = False
+            fallback_payload = {**payload, "format": "json"}
             response = httpx.post(
                 url,
-                json={
-                    "model": settings.ollama_code_model,
-                    "messages": messages,
-                    "stream": False,
-                    "format": "json",
-                    "options": {
-                        "temperature": 0,
-                        "num_ctx": 8192,
-                        "num_predict": 1200,
-                    },
-                },
+                json=fallback_payload,
                 timeout=settings.ollama_code_timeout_seconds,
             )
-            response.raise_for_status()
-            content = response.json()["message"]["content"]
-            patch = _parse_content(content)
-            patch = _build_diff(context, patch)
-            if not patch.unified_diff.strip():
-                raise PatchGenerationError("model returned an empty diff")
-            log.bind(
-                model=settings.ollama_code_model,
-                attempt=attempt,
-                file_path=patch.file_path,
-            ).info("patch generated")
-            return patch
-        except Exception as exc:
-            last_error = str(exc)
-            log.bind(
-                model=settings.ollama_code_model,
-                attempt=attempt,
-                error=last_error,
-            ).warning("patch generation attempt failed")
-            if attempt < settings.ollama_retry_attempts:
-                time.sleep(min(2**attempt, 8))
+        response.raise_for_status()
+        data = response.json()
+        content = (data.get("message") or {}).get("content")
+        if not isinstance(content, str):
+            raise ValueError("Ollama response missing string message.content")
+        return content
 
-    raise PatchGenerationError(
-        f"unable to generate a valid patch after "
-        f"{settings.ollama_retry_attempts} attempts: {last_error}"
-    )
+    try:
+        patch = run_with_validation(
+            invoke=invoke,
+            validate=lambda raw: _validate_patch_output(context, raw),
+            messages=base_messages,
+            max_attempts=max_attempts,
+            correction_builder=_correction_prompt(context),
+            base_delay_seconds=settings.llm_retry_base_delay_seconds,
+            max_delay_seconds=settings.llm_retry_max_delay_seconds,
+            multiplier=settings.llm_retry_backoff_multiplier,
+            log_fields={
+                "model": settings.ollama_code_model,
+                "pipeline": "code_fix",
+            },
+        )
+    except LLMGuardrailError as exc:
+        raise PatchGenerationError(
+            str(exc),
+            attempts=exc.attempts,
+            failures=exc.failures,
+        ) from exc
+
+    log.bind(
+        model=settings.ollama_code_model,
+        file_path=patch.file_path,
+    ).info("patch generated")
+    return patch
+
+
+__all__ = [
+    "CodePatch",
+    "PatchGenerationError",
+    "_build_diff",
+    "_parse_content",
+    "generate_patch",
+]

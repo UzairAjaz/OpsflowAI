@@ -71,7 +71,13 @@ class Settings(BaseSettings):
     code_fix_test_timeout_seconds: int = Field(default=300)
     code_fix_test_output_chars: int = Field(default=20_000)
     github_retry_attempts: int = Field(default=3)
-    ollama_retry_attempts: int = Field(default=3)
+    # Legacy code-fix total attempts (1 initial + retries); default 3 = 2 retries.
+    ollama_retry_attempts: int = Field(default=3, ge=1, le=10)
+    # Structured-output guardrails: additional retries after the first attempt.
+    llm_max_retries: int = Field(default=2, ge=0, le=5)
+    llm_retry_base_delay_seconds: float = Field(default=1.0, ge=0.0, le=60.0)
+    llm_retry_max_delay_seconds: float = Field(default=8.0, ge=0.0, le=120.0)
+    llm_retry_backoff_multiplier: float = Field(default=2.0, ge=1.0, le=10.0)
 
     # Phase 3: post-merge verification and local Gmail notifications
     manager_email: str = Field(default="uzairejaz987@gmail.com")

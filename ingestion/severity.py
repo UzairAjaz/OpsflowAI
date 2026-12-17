@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from app.llm_guardrails import StrictLLMModel
 
 Severity = Literal["critical", "warning", "info"]
 
@@ -45,9 +47,9 @@ class SeverityResult(BaseModel):
     reason: str
     source: str
 
-class SeverityClassification(BaseModel):
+class SeverityClassification(StrictLLMModel):
     level: Severity
-    reason: str
+    reason: str = Field(min_length=1, max_length=1000)
 
 def classify_severity_rules(
     *, error_class: str, raw_log: str, severity_hint: str

@@ -26,6 +26,7 @@ TESTS = [
     "tests.check_ingestion_identity",
     "tests.check_verification_security",
     "tests.check_remediation_reliability",
+    "tests.check_llm_guardrails",
     "tests.check_ratelimit",
     "tests.check_durable_checkpoint",
     "tests.check_worker",

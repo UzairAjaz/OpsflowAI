@@ -15,6 +15,7 @@ from app.code_fix.llm import generate_patch
 from app.code_fix.test_runner import ProjectTestResult, run_project_tests
 from app.code_fix.validation import validate_patch
 from app.config import settings
+from app.llm_guardrails import LLMGuardrailError
 from db.models import AuditLog, Incident, RepositoryMapping, Tenant
 from db.session import SessionLocal
 from db.tenant_context import set_tenant_context
@@ -459,6 +460,40 @@ def _run_code_fix_locked(
                 "branch": branch,
                 "commit_sha": fix_commit_sha,
                 "ci": checks,
+            }
+        except LLMGuardrailError as exc:
+            incident.fix_status = "fix_failed"
+            incident.fix_error = str(exc)[:4000]
+            failures = [
+                {
+                    "attempt": failure.attempt,
+                    "category": failure.category,
+                    "message": failure.message[:500],
+                    "validation_errors": list(failure.validation_errors)[:10],
+                }
+                for failure in exc.failures
+            ]
+            _audit(
+                session,
+                incident,
+                "code_fix.llm_failed",
+                {
+                    "error": str(exc)[:2000],
+                    "attempts": exc.attempts,
+                    "failures": failures,
+                },
+            )
+            session.commit()
+            log.bind(
+                incident_id=str(incident_id),
+                error=str(exc),
+                attempts=exc.attempts,
+            ).exception("code fix LLM guardrail failed")
+            return {
+                "status": "fix_failed",
+                "incident_id": str(incident_id),
+                "error": str(exc),
+                "attempts": exc.attempts,
             }
         except Exception as exc:
             incident.fix_status = "fix_failed"
