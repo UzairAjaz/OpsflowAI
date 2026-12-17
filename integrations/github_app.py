@@ -11,6 +11,7 @@ import httpx
 import jwt
 
 from app.config import settings
+from observability.tracing import set_span_attributes, span
 
 
 class GitHubAppError(RuntimeError):
@@ -98,12 +99,25 @@ class GitHubAppClient:
         response: httpx.Response | None = None
         for attempt in range(max(1, settings.github_retry_attempts)):
             try:
-                with httpx.Client(timeout=30) as client:
-                    response = client.request(
-                        method,
-                        f"{self.api_url}/repos/{self.repo}{path}",
-                        headers=headers,
-                        **kwargs,
+                with span(
+                    "github.api.request",
+                    kind="client",
+                    attributes={
+                        "http.request.method": method,
+                        "github.route": path,
+                        "github.retry_attempt": attempt + 1,
+                    },
+                ) as active:
+                    with httpx.Client(timeout=30) as client:
+                        response = client.request(
+                            method,
+                            f"{self.api_url}/repos/{self.repo}{path}",
+                            headers=headers,
+                            **kwargs,
+                        )
+                    set_span_attributes(
+                        active,
+                        {"http.response.status_code": int(response.status_code)},
                     )
                 if response.status_code == 429 or response.status_code >= 500:
                     last_error = GitHubAppError(

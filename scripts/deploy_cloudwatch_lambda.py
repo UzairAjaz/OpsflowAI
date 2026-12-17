@@ -31,6 +31,11 @@ HANDLER_PATH = (
     / "cloudwatch_forwarder"
     / "handler.py"
 )
+TRACE_CONTEXT_PATH = (
+    pathlib.Path(__file__).resolve().parents[1]
+    / "observability"
+    / "trace_context.py"
+)
 BUILD_DIR = pathlib.Path(__file__).resolve().parents[1] / "build"
 ZIP_PATH = BUILD_DIR / "opsflow-cloudwatch-forwarder.zip"
 
@@ -125,6 +130,7 @@ def main() -> None:
     BUILD_DIR.mkdir(exist_ok=True)
     with zipfile.ZipFile(ZIP_PATH, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.write(HANDLER_PATH, arcname="handler.py")
+        archive.write(TRACE_CONTEXT_PATH, arcname="trace_context.py")
     print(f"package: {ZIP_PATH} ({ZIP_PATH.stat().st_size} bytes)")
 
     environment = {

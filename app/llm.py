@@ -15,6 +15,7 @@ from app.llm_guardrails import (
     run_with_validation,
 )
 from observability.logging import get_logger
+from observability.tracing import set_span_attributes, span
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -81,20 +82,46 @@ class StructuredLLM:
                 previous_output=failure.raw_output,
             )
 
-        try:
-            return run_with_validation(
-                invoke=invoke_structured,
-                validate=self._validate,
-                messages=base_messages,
-                max_attempts=max(1, settings.llm_max_retries + 1),
-                correction_builder=correction_builder,
-                base_delay_seconds=settings.llm_retry_base_delay_seconds,
-                max_delay_seconds=settings.llm_retry_max_delay_seconds,
-                multiplier=settings.llm_retry_backoff_multiplier,
-                log_fields={"schema": schema.__name__},
-            )
-        except LLMGuardrailError:
-            raise
+        max_attempts = max(1, settings.llm_max_retries + 1)
+        with span(
+            "llm.structured",
+            kind="internal",
+            attributes={
+                "llm.schema": schema.__name__,
+                "llm.model": settings.ollama_model,
+                "llm.max_attempts": max_attempts,
+            },
+        ) as active:
+            try:
+                result = run_with_validation(
+                    invoke=invoke_structured,
+                    validate=self._validate,
+                    messages=base_messages,
+                    max_attempts=max_attempts,
+                    correction_builder=correction_builder,
+                    base_delay_seconds=settings.llm_retry_base_delay_seconds,
+                    max_delay_seconds=settings.llm_retry_max_delay_seconds,
+                    multiplier=settings.llm_retry_backoff_multiplier,
+                    on_failure=lambda failure, delay: set_span_attributes(
+                        active,
+                        {
+                            "llm.failed_attempt": failure.attempt,
+                            "llm.last_error_category": failure.category,
+                        },
+                    ),
+                    log_fields={"schema": schema.__name__},
+                )
+            except LLMGuardrailError as exc:
+                set_span_attributes(
+                    active,
+                    {
+                        "llm.failed": True,
+                        "llm.attempts": exc.attempts,
+                    },
+                )
+                raise
+            set_span_attributes(active, {"llm.failed": False})
+            return result
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("_"):

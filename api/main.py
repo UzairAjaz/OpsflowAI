@@ -26,6 +26,13 @@ from api.routes.workspaces import router as workspaces_router
 from app.config import settings
 from db.session import engine
 from observability.logging import configure_logging, get_logger
+from observability.trace_context import attached_carrier_context
+from observability.tracing import (
+    configure_tracing,
+    force_flush_tracing,
+    set_span_attributes,
+    span,
+)
 
 configure_logging(settings.log_level)
 
@@ -34,7 +41,9 @@ log = get_logger(stage="api")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     log.info("OpsFlow API starting")
+    configure_tracing()
     yield
+    force_flush_tracing()
     log.info("OpsFlow API stopped")
 
 app = FastAPI(
@@ -98,16 +107,37 @@ async def security_headers_middleware(request, call_next):
 @app.middleware("http")
 async def request_logging_middleware(request, call_next):
     start = time.perf_counter()
-    response = await call_next(request)
-    duration_ms = round((time.perf_counter() - start) * 1000, 2)
-    get_logger(
-        stage="http",
-        method=request.method,
-        path=request.url.path,
-        status_code=response.status_code,
-        duration_ms=duration_ms,
-    ).info("request completed")
-    return response
+    carrier: dict[str, str] = {}
+    for header in ("traceparent", "tracestate"):
+        value = request.headers.get(header)
+        if value:
+            carrier[header] = value
+    with attached_carrier_context(carrier):
+        with span(
+            "http.request",
+            kind="server",
+            attributes={
+                "http.request.method": request.method,
+                "http.route": request.url.path,
+            },
+        ) as active:
+            response = await call_next(request)
+            duration_ms = round((time.perf_counter() - start) * 1000, 2)
+            set_span_attributes(
+                active,
+                {
+                    "http.response.status_code": response.status_code,
+                    "duration_ms": duration_ms,
+                },
+            )
+            get_logger(
+                stage="http",
+                method=request.method,
+                path=request.url.path,
+                status_code=response.status_code,
+                duration_ms=duration_ms,
+            ).info("request completed")
+            return response
 
 @app.get("/")
 def root() -> dict:

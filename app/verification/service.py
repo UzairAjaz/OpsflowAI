@@ -24,6 +24,7 @@ from ingestion.code_alerts import normalize_repo_path
 from integrations.github_app import GitHubAppClient
 from integrations.notifications import send_gmail_event
 from observability.logging import get_logger
+from observability.tracing import set_span_attributes, span
 from worker.incident_lock import (
     claim_incident,
     incident_exists,
@@ -438,13 +439,22 @@ def _verify_incident_locked(
 
         start = incident.verification_started_at or merged_at
         try:
-            errors = fetch_errors(
-                start,
-                incident=incident,
-                mapping=mapping,
-                db_session=session,
-                aws_session=prefetched_aws_session,
-            )
+            with span(
+                "verification.log_query",
+                kind="client",
+                attributes={
+                    "log_group": incident.log_group or mapping.log_group or "",
+                    "log_source": settings.verification_log_source,
+                },
+            ) as query_span:
+                errors = fetch_errors(
+                    start,
+                    incident=incident,
+                    mapping=mapping,
+                    db_session=session,
+                    aws_session=prefetched_aws_session,
+                )
+                set_span_attributes(query_span, {"log.event_count": len(errors)})
         except VerificationCredentialsError as exc:
             return _mark_missing_credentials(session, incident, str(exc))
         except VerificationFormatError as exc:
@@ -603,7 +613,20 @@ def verify_incident(incident_id: uuid.UUID, *, now: datetime | None = None) -> d
         )
         return {"status": "locked", "incident_id": str(incident_id)}
     try:
-        return _verify_incident_locked(incident_id, now=now)
+        with span(
+            "verification.check",
+            kind="internal",
+            attributes={"incident_id": str(incident_id)},
+        ) as active:
+            result = _verify_incident_locked(incident_id, now=now)
+            set_span_attributes(
+                active,
+                {
+                    "verification.status": str(result.get("status", "")),
+                    "incident.thread_id": result.get("thread_id", ""),
+                },
+            )
+            return result
     except Exception as exc:
         log.bind(
             incident_id=str(incident_id), error=str(exc)

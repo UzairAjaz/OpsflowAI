@@ -4,6 +4,7 @@ from redis import Redis
 from rq import Queue
 
 from app.config import settings
+from observability.trace_context import current_trace_carrier, rq_trace_kwargs
 
 QUEUE_NAME = settings.queue_name
 _CONNECTION: Redis | None = None
@@ -24,6 +25,7 @@ def enqueue_incident(
 
     job_id = f"incident_{alert_signature}"
     extra_kwargs = {"tenant_id": tenant_id} if tenant_id is not None else {}
+    extra_kwargs.update(rq_trace_kwargs(current_trace_carrier()))
     return get_queue().enqueue(
         handle_new_alert,
         alert_signature,
@@ -47,4 +49,5 @@ def enqueue_code_fix(incident_id: str, tenant_id: str | None = None):
         job_timeout=settings.worker_job_timeout_seconds,
         result_ttl=settings.queue_result_ttl_seconds,
         failure_ttl=settings.queue_failure_ttl_seconds,
+        **rq_trace_kwargs(current_trace_carrier()),
     )

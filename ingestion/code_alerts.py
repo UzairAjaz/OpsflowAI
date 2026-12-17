@@ -18,6 +18,7 @@ from ingestion.code_alert_schema import (
     compute_code_alert_dedupe_key,
 )
 from observability.logging import get_logger
+from observability.tracing import get_current_trace_id
 
 log = get_logger(stage="ingestion.code")
 
@@ -212,7 +213,7 @@ def ingest_code_alert(
             commit_sha=alert.commit_sha or None,
             log_group=alert.log_group or None,
             log_stream=alert.log_stream or None,
-            trace_id=alert.trace_id or None,
+            trace_id=get_current_trace_id() or alert.trace_id or None,
             request_id=alert.request_id or None,
             file_path=normalized_file or None,
             line_number=alert.line or None,

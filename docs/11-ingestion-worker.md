@@ -90,6 +90,39 @@ the existing demo log group. It is rejected in production.
 Projects can optionally store a `github_installation_id`. The code-fix, revert,
 and verification clients use it instead of the deployment-level installation.
 
+## Distributed tracing
+
+OpenTelemetry tracing follows an alert from ingestion through PR creation:
+
+1. The CloudWatch Lambda forwarder creates/continues a W3C `traceparent` and
+   includes `traceparent` and optional `tracestate` in SQS message attributes.
+2. `SqsConsumer` requests SQS message attributes, extracts the remote context,
+   and starts a `sqs.alert.process` consumer span. The legacy application
+   `trace_id` field remains supported and is stored on incidents as a fallback.
+3. API webhooks and RQ jobs pass `traceparent` through job kwargs; workers
+   restore the remote context and create `rq.*` spans.
+4. CloudWatch polling creates `cloudwatch.poll_route` / event spans, and
+   `FixDispatcher` copies `contextvars` into its background threads so code-fix
+   spans stay in the same trace.
+5. Code-fix, graph/LLM, GitHub API, sandbox/test, verification, and revert
+   steps emit child spans with safe metadata only (no secrets or auth headers).
+
+Configuration:
+
+```text
+OTEL_ENABLED=false          # enable tracing
+OTEL_EXPORTER=memory        # memory | console | otlp
+OTEL_ENDPOINT=              # e.g. http://127.0.0.1:4318/v1/traces
+OTEL_SERVICE_NAME=opsflow-ai
+OTEL_TRACE_SAMPLE_RATIO=1.0
+```
+
+`memory` and `console` use synchronous span processors for local debugging and
+tests. `otlp` uses the OTLP HTTP/protobuf exporter with `BatchSpanProcessor` and
+is recommended for production/self-hosted collectors such as Grafana Tempo or
+Jaeger. When tracing is disabled, tracing helpers are no-ops and the existing
+application `trace_id` behavior is unchanged.
+
 ## Current limitations
 
 - Only `cloudwatch_poll` is implemented; the one-click tenant connector is a

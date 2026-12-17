@@ -74,6 +74,19 @@ reads. The legacy single-account Lambda → SQS path remains available as
 
 The code-fix runner polls the fix commit's check runs (`integrations/github_app.py`), and the verification worker polls merged PRs and CloudWatch. This avoids exposing a public webhook endpoint and keeps the zero-cost deployment small.
 
+## Distributed tracing
+
+OpenTelemetry spans connect the event-driven lifecycle: API/webhook or CloudWatch
+ingestion, Lambda forwarding, SQS consumption, incident graph and LLM calls,
+GitHub API operations, sandbox/tests, verification, and revert. W3C
+`traceparent`/`tracestate` travel through SQS message attributes and RQ job
+kwargs; CloudWatch polling copies trace context into its worker threads. JSON
+logs include active `trace_id`/`span_id` while the legacy application `trace_id`
+field remains available when tracing is disabled. Configure with `OTEL_ENABLED`,
+`OTEL_EXPORTER` (`memory`, `console`, `otlp`), `OTEL_ENDPOINT`, and
+`OTEL_SERVICE_NAME`; the OTLP HTTP exporter is recommended for self-hosted
+collectors.
+
 ## State ownership
 
 - **SQS** is transient transport, not the source of truth.

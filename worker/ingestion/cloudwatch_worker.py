@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextvars
 import time
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -25,6 +26,12 @@ from db.tenant_context import set_tenant_context
 from ingestion.cloudwatch_records import build_alert, parse_message
 from ingestion.code_alerts import ingest_code_alert
 from observability.logging import get_logger
+from observability.tracing import (
+    configure_tracing,
+    force_flush_tracing,
+    set_span_attributes,
+    span,
+)
 
 log = get_logger(stage="ingestion.cloudwatch")
 
@@ -58,11 +65,12 @@ class FixDispatcher:
         )
 
     def submit(self, incident_id: uuid.UUID, tenant_id: str) -> Future:
-        future = self._executor.submit(
-            run_code_fix,
-            incident_id,
-            tenant_id=tenant_id,
-        )
+        context = contextvars.copy_context()
+
+        def run_in_context() -> dict:
+            return run_code_fix(incident_id, tenant_id=tenant_id)
+
+        future = self._executor.submit(context.run, run_in_context)
 
         def _done(completed: Future) -> None:
             try:
@@ -127,7 +135,7 @@ def _set_project_status(
     session.commit()
 
 
-def poll_route(
+def _poll_route_impl(
     ref: RouteRef,
     *,
     dispatcher: FixDispatcher | None = None,
@@ -308,15 +316,31 @@ def poll_route(
                 if alert is None:
                     continue
 
-                ingest = ingest_code_alert(session, alert)
-                processed_events += 1
-                result.incidents += 1
-                incidents += 1
-                if ingest.duplicate:
-                    result.duplicates += 1
-                    duplicates += 1
-                elif not ingest.analysis_only and dispatcher is not None:
-                    dispatcher.submit(ingest.incident_id, mapping.tenant_id)
+                with span(
+                    "cloudwatch.event.ingest",
+                    kind="consumer",
+                    attributes={
+                        "cloudwatch.event_id": str(event.get("eventId") or ""),
+                        "tenant_id": mapping.tenant_id,
+                    },
+                ) as event_span:
+                    ingest = ingest_code_alert(session, alert)
+                    processed_events += 1
+                    result.incidents += 1
+                    incidents += 1
+                    set_span_attributes(
+                        event_span,
+                        {
+                            "incident.id": str(ingest.incident_id),
+                            "cloudwatch.duplicate": ingest.duplicate,
+                            "cloudwatch.analysis_only": ingest.analysis_only,
+                        },
+                    )
+                    if ingest.duplicate:
+                        result.duplicates += 1
+                        duplicates += 1
+                    elif not ingest.analysis_only and dispatcher is not None:
+                        dispatcher.submit(ingest.incident_id, mapping.tenant_id)
 
                 if event_timestamp_ms:
                     timestamp = datetime.fromtimestamp(
@@ -384,6 +408,35 @@ def poll_route(
         return result
 
 
+def poll_route(
+    ref: RouteRef,
+    *,
+    dispatcher: FixDispatcher | None = None,
+    now: datetime | None = None,
+) -> RoutePollResult:
+    with span(
+        "cloudwatch.poll_route",
+        kind="consumer",
+        attributes={
+            "tenant_id": ref.tenant_id,
+            "route_id": str(ref.route_id),
+            "project_id": str(ref.mapping_id),
+        },
+    ) as active:
+        result = _poll_route_impl(ref, dispatcher=dispatcher, now=now)
+        set_span_attributes(
+            active,
+            {
+                "cloudwatch.events": result.events,
+                "cloudwatch.incidents": result.incidents,
+                "cloudwatch.duplicates": result.duplicates,
+                "cloudwatch.failed": result.failed,
+                "cloudwatch.error": result.error or "",
+            },
+        )
+        return result
+
+
 def poll_all(
     *,
     tenant_id: str | None = None,
@@ -428,6 +481,7 @@ def main() -> None:
     parser.add_argument("--tenant", default=None, help="Limit to one tenant")
     args = parser.parse_args()
 
+    configure_tracing()
     dispatcher = (
         None
         if args.skip_fix or not settings.ingestion_run_code_fix
@@ -474,6 +528,7 @@ def main() -> None:
     finally:
         if dispatcher is not None:
             dispatcher.shutdown(wait=args.once)
+        force_flush_tracing()
 
 
 if __name__ == "__main__":

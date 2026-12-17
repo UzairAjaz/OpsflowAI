@@ -10,6 +10,11 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from app.code_fix.kill_switch import platform_kill_switch_active
 from observability.logging import get_logger
+from observability.trace_context import (
+    attached_carrier_context,
+    carrier_from_sqs_message,
+)
+from observability.tracing import record_span_error, span
 
 log = get_logger(stage="sqs")
 
@@ -56,6 +61,7 @@ class SqsConsumer:
                     WaitTimeSeconds=self.wait_time_seconds,
                     VisibilityTimeout=self.visibility_timeout_seconds,
                     AttributeNames=["ApproximateReceiveCount"],
+                    MessageAttributeNames=["All"],
                 )
             except (BotoCoreError, ClientError):
                 log.exception("SQS receive failed")
@@ -89,42 +95,66 @@ class SqsConsumer:
                 "platform kill switch active; leaving SQS message for retry"
             )
             return
-        receipt = message["ReceiptHandle"]
-        stop = threading.Event()
-        heartbeat = threading.Thread(
-            target=self._heartbeat,
-            args=(receipt, stop),
-            daemon=True,
-        )
-        heartbeat.start()
-        try:
-            self.handler(message)
-        except Exception:
-            log.bind(
-                message_id=message.get("MessageId"),
-                receive_count=message.get("Attributes", {}).get(
-                    "ApproximateReceiveCount"
-                ),
-            ).exception("SQS message handler failed; leaving message for retry")
-            return
-        finally:
-            stop.set()
+        carrier = carrier_from_sqs_message(message)
+        queue_name = self.queue_url.rstrip("/").rsplit("/", 1)[-1]
+        span_attributes = {
+            "messaging.system": "aws_sqs",
+            "messaging.operation": "process",
+            "messaging.destination.name": queue_name,
+            "messaging.message.id": str(message.get("MessageId") or ""),
+            "messaging.aws.sqs.receive_count": str(
+                (message.get("Attributes") or {}).get("ApproximateReceiveCount")
+                or ""
+            ),
+        }
+        with attached_carrier_context(carrier):
+            with span(
+                "sqs.alert.process",
+                kind="consumer",
+                attributes=span_attributes,
+            ):
+                receipt = message["ReceiptHandle"]
+                stop = threading.Event()
+                heartbeat = threading.Thread(
+                    target=self._heartbeat,
+                    args=(receipt, stop),
+                    daemon=True,
+                )
+                heartbeat.start()
+                try:
+                    self.handler(message)
+                except Exception as exc:
+                    record_span_error(exc, status_description="SQS handler failed")
+                    log.bind(
+                        message_id=message.get("MessageId"),
+                        receive_count=message.get("Attributes", {}).get(
+                            "ApproximateReceiveCount"
+                        ),
+                    ).exception(
+                        "SQS message handler failed; leaving message for retry"
+                    )
+                    return
+                finally:
+                    stop.set()
 
-        if platform_kill_switch_active():
-            log.bind(message_id=message.get("MessageId")).warning(
-                "platform kill switch active; leaving processed message for retry"
-            )
-            return
-        try:
-            self.client.delete_message(
-                QueueUrl=self.queue_url,
-                ReceiptHandle=receipt,
-            )
-            log.bind(message_id=message.get("MessageId")).info("SQS message deleted")
-        except (BotoCoreError, ClientError):
-            log.bind(message_id=message.get("MessageId")).exception(
-                "SQS delete failed; message may be redelivered"
-            )
+                if platform_kill_switch_active():
+                    log.bind(message_id=message.get("MessageId")).warning(
+                        "platform kill switch active; leaving processed message for retry"
+                    )
+                    return
+                try:
+                    self.client.delete_message(
+                        QueueUrl=self.queue_url,
+                        ReceiptHandle=receipt,
+                    )
+                    log.bind(message_id=message.get("MessageId")).info(
+                        "SQS message deleted"
+                    )
+                except (BotoCoreError, ClientError) as exc:
+                    record_span_error(exc, status_description="SQS delete failed")
+                    log.bind(message_id=message.get("MessageId")).exception(
+                        "SQS delete failed; message may be redelivered"
+                    )
 
     def _heartbeat(self, receipt: str, stop: threading.Event) -> None:
         while not stop.wait(self.heartbeat_seconds):

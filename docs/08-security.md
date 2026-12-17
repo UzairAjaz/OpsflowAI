@@ -77,6 +77,16 @@ Every material action is written to the `audit_logs` table:
 
 Incident detail renders the audit trail as a timeline. Audit rows include tenant, incident, actor, action, structured details, and timestamp.
 
+## Tracing data handling
+
+Distributed tracing spans contain operational metadata only: span names,
+service/environment/version resource attributes, tenant/incident IDs, route or
+branch names, model identifiers, attempt counts, status codes, durations, and
+GitHub/Docker request metadata. Authorization headers, GitHub tokens, AWS
+credentials, SMTP secrets, and raw payloads are never added to span attributes.
+When `OTEL_EXPORTER=otlp` is enabled, send spans only to a trusted OpenTelemetry
+Collector endpoint over HTTPS in production.
+
 ## Kill switches
 
 Code fixing is gated by three controls:

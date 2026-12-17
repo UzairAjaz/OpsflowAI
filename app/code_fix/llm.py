@@ -17,6 +17,7 @@ from app.llm_guardrails import (
     run_with_validation,
 )
 from observability.logging import get_logger
+from observability.tracing import set_span_attributes, span
 
 log = get_logger(stage="code_fix.llm")
 
@@ -212,75 +213,135 @@ def generate_patch(context: CodeContext, error: dict[str, Any]) -> CodePatch:
     schema_format = {"enabled": True}
 
     def invoke(attempt: int, messages: list[dict[str, Any]]) -> str:
-        payload: dict[str, Any] = {
-            "model": settings.ollama_code_model,
-            "messages": messages,
-            "stream": False,
-            "format": (
-                CodePatch.model_json_schema()
-                if schema_format["enabled"]
-                else "json"
-            ),
-            "options": {
-                "temperature": 0,
-                "num_ctx": 8192,
-                "num_predict": 1200,
+        with span(
+            "llm.patch.request",
+            kind="client",
+            attributes={
+                "llm.model": settings.ollama_code_model,
+                "llm.attempt": attempt,
             },
-        }
-        response = httpx.post(
-            url,
-            json=payload,
-            timeout=settings.ollama_code_timeout_seconds,
-        )
-        if schema_format["enabled"] and response.status_code in {400, 422}:
-            log.bind(
-                model=settings.ollama_code_model,
-                attempt=attempt,
-                status_code=response.status_code,
-            ).warning(
-                "Ollama rejected JSON schema format; falling back to json mode"
+        ) as request_span:
+            payload: dict[str, Any] = {
+                "model": settings.ollama_code_model,
+                "messages": messages,
+                "stream": False,
+                "format": (
+                    CodePatch.model_json_schema()
+                    if schema_format["enabled"]
+                    else "json"
+                ),
+                "options": {
+                    "temperature": 0,
+                    "num_ctx": 8192,
+                    "num_predict": 1200,
+                },
+            }
+            set_span_attributes(
+                request_span,
+                {"llm.format": "json_schema" if schema_format["enabled"] else "json"},
             )
-            schema_format["enabled"] = False
-            fallback_payload = {**payload, "format": "json"}
             response = httpx.post(
                 url,
-                json=fallback_payload,
+                json=payload,
                 timeout=settings.ollama_code_timeout_seconds,
             )
-        response.raise_for_status()
-        data = response.json()
-        content = (data.get("message") or {}).get("content")
-        if not isinstance(content, str):
-            raise ValueError("Ollama response missing string message.content")
-        return content
+            if schema_format["enabled"] and response.status_code in {400, 422}:
+                log.bind(
+                    model=settings.ollama_code_model,
+                    attempt=attempt,
+                    status_code=response.status_code,
+                ).warning(
+                    "Ollama rejected JSON schema format; falling back to json mode"
+                )
+                schema_format["enabled"] = False
+                fallback_payload = {**payload, "format": "json"}
+                response = httpx.post(
+                    url,
+                    json=fallback_payload,
+                    timeout=settings.ollama_code_timeout_seconds,
+                )
+                set_span_attributes(
+                    request_span,
+                    {"llm.format": "json", "llm.schema_fallback": True},
+                )
+            set_span_attributes(
+                request_span,
+                {"http.response.status_code": int(response.status_code)},
+            )
+            response.raise_for_status()
+            data = response.json()
+            content = (data.get("message") or {}).get("content")
+            if not isinstance(content, str):
+                raise ValueError("Ollama response missing string message.content")
+            return content
 
-    try:
-        patch = run_with_validation(
-            invoke=invoke,
-            validate=lambda raw: _validate_patch_output(context, raw),
-            messages=base_messages,
-            max_attempts=max_attempts,
-            correction_builder=_correction_prompt(context),
-            base_delay_seconds=settings.llm_retry_base_delay_seconds,
-            max_delay_seconds=settings.llm_retry_max_delay_seconds,
-            multiplier=settings.llm_retry_backoff_multiplier,
-            log_fields={
-                "model": settings.ollama_code_model,
-                "pipeline": "code_fix",
+    attempts_failed = 0
+    with span(
+        "llm.generate_patch",
+        kind="client",
+        attributes={
+            "llm.model": settings.ollama_code_model,
+            "llm.file_path": context.file_path,
+            "llm.error_class": str(error.get("error_class") or ""),
+            "llm.max_attempts": max_attempts,
+        },
+    ) as active:
+        def record_failure(failure: AttemptFailure, delay: float | None) -> None:
+            nonlocal attempts_failed
+            attempts_failed += 1
+            _record_patch_failure(active, failure)
+
+        try:
+            patch = run_with_validation(
+                invoke=invoke,
+                validate=lambda raw: _validate_patch_output(context, raw),
+                messages=base_messages,
+                max_attempts=max_attempts,
+                correction_builder=_correction_prompt(context),
+                base_delay_seconds=settings.llm_retry_base_delay_seconds,
+                max_delay_seconds=settings.llm_retry_max_delay_seconds,
+                multiplier=settings.llm_retry_backoff_multiplier,
+                on_failure=record_failure,
+                log_fields={
+                    "model": settings.ollama_code_model,
+                    "pipeline": "code_fix",
+                },
+            )
+        except LLMGuardrailError as exc:
+            set_span_attributes(
+                active,
+                {"llm.failed": True, "llm.attempts": exc.attempts},
+            )
+            raise PatchGenerationError(
+                str(exc),
+                attempts=exc.attempts,
+                failures=exc.failures,
+            ) from exc
+        set_span_attributes(
+            active,
+            {
+                "llm.failed": False,
+                "llm.attempts": attempts_failed + 1,
+                "llm.patch_file": patch.file_path,
             },
         )
-    except LLMGuardrailError as exc:
-        raise PatchGenerationError(
-            str(exc),
-            attempts=exc.attempts,
-            failures=exc.failures,
-        ) from exc
 
     log.bind(
         model=settings.ollama_code_model,
         file_path=patch.file_path,
     ).info("patch generated")
     return patch
+
+
+def _record_patch_failure(active: Any, failure: AttemptFailure) -> None:
+    set_span_attributes(
+        active,
+        {
+            "llm.last_failed_attempt": failure.attempt,
+            "llm.last_error_category": failure.category,
+            "llm.validation_error_count": len(failure.validation_errors),
+        },
+    )
 
 
 __all__ = [

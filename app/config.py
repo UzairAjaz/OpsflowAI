@@ -240,6 +240,7 @@ class Settings(BaseSettings):
     otel_exporter: str = Field(default="memory")
     otel_endpoint: str = Field(default="")
     otel_service_name: str = Field(default="opsflow-ai")
+    otel_trace_sample_ratio: float = Field(default=1.0, ge=0.0, le=1.0)
 
     feedback_horizon_hours: int = Field(default=24)
 

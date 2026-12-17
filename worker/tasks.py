@@ -8,6 +8,15 @@ from db.models import Incident, ProcessedAlert
 from db.session import SessionLocal
 from db.tenant_context import set_tenant_context
 from observability.logging import get_logger
+from observability.trace_context import (
+    attached_carrier_context,
+    carrier_from_rq_kwargs,
+)
+from observability.tracing import (
+    get_current_trace_id,
+    set_span_attributes,
+    span,
+)
 from worker.graph_runner import run_incident
 
 def create_incident(
@@ -31,6 +40,7 @@ def create_incident(
             error_class=row.error_class or "unknown",
             severity=row.severity,
             status="pending",
+            trace_id=get_current_trace_id() or None,
         )
         session.add(incident)
         session.flush()
@@ -39,6 +49,42 @@ def create_incident(
         return str(incident.incident_id), True
 
 def handle_new_alert(
+    alert_signature: str,
+    payload: dict,
+    graph=None,
+    tenant_id: str | None = None,
+    traceparent: str | None = None,
+    tracestate: str | None = None,
+) -> dict:
+    carrier = carrier_from_rq_kwargs(
+        {"traceparent": traceparent, "tracestate": tracestate}
+    )
+    with attached_carrier_context(carrier):
+        with span(
+            "rq.alert.process",
+            kind="consumer",
+            attributes={
+                "alert.signature": str(alert_signature)[:64],
+                "tenant_id": tenant_id or "",
+            },
+        ) as active:
+            result = _handle_new_alert_impl(
+                alert_signature,
+                payload,
+                graph=graph,
+                tenant_id=tenant_id,
+            )
+            set_span_attributes(
+                active,
+                {
+                    "worker.status": str(result.get("status", "")),
+                    "incident_id": str(result.get("incident_id", "")),
+                },
+            )
+            return result
+
+
+def _handle_new_alert_impl(
     alert_signature: str,
     payload: dict,
     graph=None,
@@ -129,7 +175,12 @@ def handle_new_alert(
     }
 
 
-def run_code_fix_job(incident_id: str, tenant_id: str | None = None) -> dict:
+def run_code_fix_job(
+    incident_id: str,
+    tenant_id: str | None = None,
+    traceparent: str | None = None,
+    tracestate: str | None = None,
+) -> dict:
     """RQ entry point for a UI-requested code-fix retry."""
     if platform_kill_switch_active():
         return {
@@ -138,4 +189,21 @@ def run_code_fix_job(incident_id: str, tenant_id: str | None = None) -> dict:
         }
     from app.code_fix.runner import run_code_fix
 
-    return run_code_fix(uuid.UUID(incident_id), tenant_id=tenant_id)
+    carrier = carrier_from_rq_kwargs(
+        {"traceparent": traceparent, "tracestate": tracestate}
+    )
+    with attached_carrier_context(carrier):
+        with span(
+            "rq.code_fix",
+            kind="consumer",
+            attributes={
+                "incident_id": incident_id,
+                "tenant_id": tenant_id or "",
+            },
+        ) as active:
+            result = run_code_fix(uuid.UUID(incident_id), tenant_id=tenant_id)
+            set_span_attributes(
+                active,
+                {"worker.status": str(result.get("status", ""))},
+            )
+            return result

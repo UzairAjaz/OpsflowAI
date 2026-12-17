@@ -13,6 +13,7 @@ from db.models import AuditLog, Incident, RepositoryMapping, Tenant
 from db.session import SessionLocal
 from integrations.github_app import GitHubAppClient
 from observability.logging import get_logger
+from observability.tracing import set_span_attributes, span
 
 log = get_logger(stage="revert")
 
@@ -260,7 +261,23 @@ def create_revert_pr(incident_id: uuid.UUID, *, reason: str) -> dict:
         )
 
     try:
-        created = _perform_revert(context)
+        with span(
+            "revert.create_pr",
+            kind="internal",
+            attributes={
+                "incident_id": str(context.incident_id),
+                "revert.file_path": context.file_path,
+                "revert.base_branch": context.base_branch,
+            },
+        ) as active:
+            created = _perform_revert(context)
+            set_span_attributes(
+                active,
+                {
+                    "revert.status": "created",
+                    "revert.pr_number": created.get("revert_pr_number"),
+                },
+            )
     except Exception as exc:
         error_text = str(exc)[:1000]
         log.bind(

@@ -9,6 +9,12 @@ from db.session import SessionLocal
 from ingestion.code_alert_schema import CodeAlertMessage
 from ingestion.code_alerts import ingest_code_alert
 from observability.logging import get_logger
+from observability.tracing import (
+    configure_tracing,
+    force_flush_tracing,
+    set_span_attributes,
+    span,
+)
 from worker.consumers.base import SqsConsumer
 
 log = get_logger(stage="consumer.alert")
@@ -44,8 +50,28 @@ def handle_message(message: dict) -> None:
         log_group=(settings.sqs_alert_log_group or "").strip() or None,
     )
 
-    with SessionLocal() as session:
-        result = ingest_code_alert(session, alert)
+    with span(
+        "alert.ingest",
+        kind="internal",
+        attributes={
+            "alert.tenant_id": tenant_id,
+            "alert.service": service,
+            "sqs.message_id": str(message.get("MessageId") or ""),
+        },
+    ) as active:
+        with SessionLocal() as session:
+            result = ingest_code_alert(session, alert)
+        set_span_attributes(
+            active,
+            {
+                "incident.id": str(result.incident_id),
+                "incident.thread_id": result.thread_id,
+                "incident.duplicate": result.duplicate,
+                "incident.analysis_only": result.analysis_only,
+                "routing.source": result.routing_source or "",
+                "routing.target_branch": result.target_branch or "",
+            },
+        )
 
     if not settings.code_fix_enabled:
         log.bind(
@@ -97,6 +123,7 @@ def main() -> None:
     if not settings.sqs_alert_queue_url:
         raise SystemExit("SQS_ALERT_QUEUE_URL is not configured")
 
+    configure_tracing()
     log.bind(
         queue_url=settings.sqs_alert_queue_url,
         region=settings.aws_region,
@@ -114,7 +141,10 @@ def main() -> None:
         max_messages=settings.sqs_max_messages,
         heartbeat_seconds=settings.sqs_heartbeat_seconds,
     )
-    processed = consumer.run(once=args.once)
+    try:
+        processed = consumer.run(once=args.once)
+    finally:
+        force_flush_tracing()
     print(f"processed {processed} SQS message(s)")
 
 

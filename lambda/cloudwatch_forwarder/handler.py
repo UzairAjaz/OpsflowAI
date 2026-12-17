@@ -19,6 +19,11 @@ from typing import Any
 import boto3
 from botocore.exceptions import ClientError
 
+try:
+    from trace_context import generate_traceparent, parse_traceparent
+except ImportError:  # Local repo/tests import path
+    from observability.trace_context import generate_traceparent, parse_traceparent
+
 SQS = boto3.client("sqs")
 QUEUE_URL = os.environ["ALERT_QUEUE_URL"]
 DEFAULT_TENANT_ID = os.environ.get("DEFAULT_TENANT_ID", "default")
@@ -243,6 +248,8 @@ def build_alert_message(
     *,
     tenant_id: str | None = None,
     environment: str | None = None,
+    traceparent: str | None = None,
+    tracestate: str | None = None,
 ) -> dict[str, Any]:
     file_path, line_number = _stack_location(record)
     error_class = str(
@@ -314,6 +321,8 @@ def build_alert_message(
         "file": file_path,
         "line": line_number,
         "trace_id": trace_id,
+        "traceparent": traceparent or "",
+        "tracestate": tracestate or "",
         "request_id": request_id,
         "fingerprint": fingerprint,
         "dedupe_key": dedupe_key,
@@ -334,10 +343,44 @@ def _message_attributes(message: dict[str, Any]) -> dict[str, dict[str, str]]:
     }
     if message["commit_sha"]:
         attributes["commit_sha"] = str(message["commit_sha"])
+    if message.get("traceparent"):
+        attributes["traceparent"] = str(message["traceparent"])
+    if message.get("tracestate"):
+        attributes["tracestate"] = str(message["tracestate"])
     return {
         key: {"DataType": "String", "StringValue": value[:256]}
         for key, value in attributes.items()
     }
+
+
+def _trace_context_for_payload(payload: dict[str, Any]) -> tuple[str, str]:
+    incoming_trace_id: str | None = None
+    tracestate = ""
+    for log_event in payload.get("logEvents", [])[:20]:
+        message_text = log_event.get("message", "")
+        try:
+            record = json.loads(message_text)
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        parsed = parse_traceparent(record.get("traceparent"))
+        if parsed is not None:
+            incoming_trace_id = parsed.trace_id
+        if isinstance(record.get("tracestate"), str) and record["tracestate"].strip():
+            tracestate = record["tracestate"].strip()
+        if incoming_trace_id is None:
+            raw_trace_id = str(record.get("trace_id") or "").strip().lower()
+            if re.match(r"^[0-9a-f]{32}$", raw_trace_id) and raw_trace_id != "0" * 32:
+                incoming_trace_id = raw_trace_id
+        if incoming_trace_id:
+            break
+    traceparent = (
+        generate_traceparent(trace_id=incoming_trace_id)
+        if incoming_trace_id
+        else generate_traceparent()
+    )
+    return traceparent, tracestate
 
 
 def _send_batch(messages: list[dict[str, Any]]) -> int:
@@ -374,13 +417,21 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     pending_traceback: list[str] = []
     pending_traceback_event: dict[str, Any] | None = None
     pending_raw: tuple[str, dict[str, Any]] | None = None
+    traceparent, tracestate = _trace_context_for_payload(payload)
 
     def append(record: dict[str, Any], log_event: dict[str, Any]) -> None:
         nonlocal service
         if not should_forward(record):
             return
         service = _service_name(record, log_group)
-        message = build_alert_message(record, payload, log_event, service)
+        message = build_alert_message(
+            record,
+            payload,
+            log_event,
+            service,
+            traceparent=traceparent,
+            tracestate=tracestate,
+        )
         body_size = len(json.dumps(message).encode("utf-8"))
         if body_size > _MAX_BODY_BYTES:
             message["stack_trace"] = message["stack_trace"][:8_000]
@@ -472,5 +523,14 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     flush_raw()
 
     forwarded = _send_batch(messages)
-    print(json.dumps({"forwarded": forwarded, "service": service, "log_group": log_group}))
+    print(
+        json.dumps(
+            {
+                "forwarded": forwarded,
+                "service": service,
+                "log_group": log_group,
+                "trace_id": traceparent.split("-")[1] if traceparent else "",
+            }
+        )
+    )
     return {"forwarded": forwarded}

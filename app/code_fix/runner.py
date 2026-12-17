@@ -22,6 +22,7 @@ from db.tenant_context import set_tenant_context
 from integrations.github_app import GitHubAppClient
 from integrations.notifications import send_gmail_event
 from observability.logging import get_logger
+from observability.tracing import set_span_attributes, span
 from worker.incident_lock import (
     claim_incident,
     incident_exists,
@@ -138,11 +139,25 @@ def run_code_fix(
             "incident_id": str(incident_id),
         }
     try:
-        return _run_code_fix_locked(
-            incident_id,
-            force=force,
-            tenant_id=tenant_id,
-        )
+        with span(
+            "code_fix.run",
+            kind="internal",
+            attributes={
+                "incident_id": str(incident_id),
+                "tenant_id": tenant_id or "",
+                "code_fix.force": bool(force),
+            },
+        ) as active:
+            result = _run_code_fix_locked(
+                incident_id,
+                force=force,
+                tenant_id=tenant_id,
+            )
+            set_span_attributes(
+                active,
+                {"code_fix.status": str(result.get("status", ""))},
+            )
+            return result
     finally:
         release_incident(incident_id)
 
@@ -249,12 +264,24 @@ def _run_code_fix_locked(
                 repo=mapping.repo_full_name,
                 api_url=settings.github_api_url,
             )
-            context = fetch_code_context(
-                client,
-                commit_sha=incident.commit_sha,
-                file_path=incident.file_path or "",
-                line=incident.line_number or 0,
-            )
+            with span(
+                "github.fetch_context",
+                kind="client",
+                attributes={
+                    "file_path": incident.file_path or "",
+                    "commit_sha": incident.commit_sha or "",
+                },
+            ) as fetch_span:
+                context = fetch_code_context(
+                    client,
+                    commit_sha=incident.commit_sha,
+                    file_path=incident.file_path or "",
+                    line=incident.line_number or 0,
+                )
+                set_span_attributes(
+                    fetch_span,
+                    {"context.end_line": context.end_line},
+                )
             patch = generate_patch(
                 context,
                 {
@@ -270,11 +297,25 @@ def _run_code_fix_locked(
             incident.fix_status = "patch_generated"
             session.commit()
 
-            validation = validate_patch(
-                context,
-                patch,
-                repo_root=Path(mapping.local_repo_root),
-            )
+            with span(
+                "patch.validate",
+                kind="internal",
+                attributes={"file_path": context.file_path},
+            ) as validation_span:
+                validation = validate_patch(
+                    context,
+                    patch,
+                    repo_root=Path(mapping.local_repo_root),
+                )
+                set_span_attributes(
+                    validation_span,
+                    {
+                        "patch.valid": validation.ok,
+                        "patch.added_lines": validation.added_lines,
+                        "patch.removed_lines": validation.removed_lines,
+                        "patch.error_count": len(validation.errors),
+                    },
+                )
             validation_payload = {
                 "static": {
                     "ok": validation.ok,
@@ -301,12 +342,28 @@ def _run_code_fix_locked(
                     "errors": validation.errors,
                 }
 
-            test_result = run_project_tests(
-                repo_root=Path(mapping.local_repo_root),
-                commit_sha=incident.commit_sha,
-                patch_diff=patch.unified_diff,
-                test_command=mapping.test_command or "",
-            )
+            with span(
+                "project.tests",
+                kind="internal",
+                attributes={
+                    "file_path": context.file_path,
+                    "tests.command_configured": bool(mapping.test_command),
+                },
+            ) as tests_span:
+                test_result = run_project_tests(
+                    repo_root=Path(mapping.local_repo_root),
+                    commit_sha=incident.commit_sha,
+                    patch_diff=patch.unified_diff,
+                    test_command=mapping.test_command or "",
+                )
+                set_span_attributes(
+                    tests_span,
+                    {
+                        "tests.status": test_result.status,
+                        "tests.exit_code": test_result.exit_code,
+                        "tests.duration_ms": test_result.duration_ms,
+                    },
+                )
             validation_payload["tests"] = test_result.as_dict()
             incident.validation_result = validation_payload
             if test_result.status in {"failed", "timeout", "error"}:
@@ -354,18 +411,31 @@ def _run_code_fix_locked(
                 parent_sha=base_sha,
             )
             client.create_branch(branch=branch, sha=fix_commit_sha)
-            pr = client.open_draft_pr(
-                title=f"fix: {incident.error_class or 'error'} in {context.file_path}",
-                body=_pr_body(
-                    incident,
-                    patch,
-                    validation,
-                    {"status": "pending"},
-                    test_result,
-                ),
-                head=branch,
-                base=target_branch,
-            )
+            with span(
+                "github.pr_open",
+                kind="client",
+                attributes={
+                    "github.base_branch": target_branch,
+                    "github.head_branch": branch,
+                    "github.file_path": context.file_path,
+                },
+            ) as pr_span:
+                pr = client.open_draft_pr(
+                    title=f"fix: {incident.error_class or 'error'} in {context.file_path}",
+                    body=_pr_body(
+                        incident,
+                        patch,
+                        validation,
+                        {"status": "pending"},
+                        test_result,
+                    ),
+                    head=branch,
+                    base=target_branch,
+                )
+                set_span_attributes(
+                    pr_span,
+                    {"github.pr_number": pr.number},
+                )
             incident.branch_name = branch
             incident.pr_number = pr.number
             incident.pr_url = pr.url
@@ -391,11 +461,26 @@ def _run_code_fix_locked(
                 pr_url=pr.url,
             )
 
-            checks = client.wait_for_required_checks(
-                ref=fix_commit_sha,
-                required=("test", "lint"),
-                timeout_seconds=300,
-            )
+            with span(
+                "github.ci_wait",
+                kind="client",
+                attributes={
+                    "github.pr_number": pr.number,
+                    "github.commit_sha": fix_commit_sha,
+                },
+            ) as ci_span:
+                checks = client.wait_for_required_checks(
+                    ref=fix_commit_sha,
+                    required=("test", "lint"),
+                    timeout_seconds=300,
+                )
+                set_span_attributes(
+                    ci_span,
+                    {
+                        "github.ci_status": checks["status"],
+                        "github.ci_failed": ",".join(checks.get("failed", [])),
+                    },
+                )
             incident.ci_status = checks["status"]
             incident.fix_status = f"ci_{checks['status']}"
             if checks["status"] == "passed":
