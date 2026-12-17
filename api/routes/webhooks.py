@@ -10,6 +10,7 @@ from app.config import settings
 from ingestion.schema import AlertValidationError
 from ingestion.service import ingest_with_limits
 from observability.logging import get_logger
+from observability.tracing import set_span_attributes, span
 from worker.queue import enqueue_incident
 
 router = APIRouter(prefix="/api/v1/webhooks", tags=["webhooks"])
@@ -29,7 +30,18 @@ async def receive_alert(request: Request) -> dict:
         raise HTTPException(status_code=400, detail="invalid JSON body")
 
     try:
-        outcome = await run_in_threadpool(ingest_with_limits, payload)
+        with span("webhook.ingest_alert", kind="internal") as active:
+            outcome = await run_in_threadpool(ingest_with_limits, payload)
+            if outcome.result is not None:
+                set_span_attributes(
+                    active,
+                    {
+                        "alert.action": outcome.result.action,
+                        "alert.service": outcome.result.alert.service,
+                        "alert.severity": outcome.result.alert.severity,
+                        "alert.tenant_id": outcome.result.alert.tenant_id,
+                    },
+                )
     except AlertValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -40,7 +52,13 @@ async def receive_alert(request: Request) -> dict:
 
     if result.action == "new":
         try:
-            await run_in_threadpool(enqueue_incident, result.alert.alerts_signature, payload)
+            with span("webhook.enqueue_job", kind="producer"):
+                await run_in_threadpool(
+                    enqueue_incident,
+                    result.alert.alerts_signature,
+                    payload,
+                    result.alert.tenant_id,
+                )
         except Exception:
             get_logger(stage="webhook").exception("failed to enqueue incident job")
 

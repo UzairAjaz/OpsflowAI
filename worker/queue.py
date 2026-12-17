@@ -4,8 +4,9 @@ from redis import Redis
 from rq import Queue
 
 from app.config import settings
+from observability.trace_context import current_trace_carrier, rq_trace_kwargs
 
-QUEUE_NAME = "incidents"
+QUEUE_NAME = settings.queue_name
 _CONNECTION: Redis | None = None
 
 def get_connection() -> Redis:
@@ -17,16 +18,36 @@ def get_connection() -> Redis:
 def get_queue() -> Queue:
     return Queue(QUEUE_NAME, connection=get_connection())
 
-def enqueue_incident(alert_signature: str, payload: dict):
+def enqueue_incident(
+    alert_signature: str, payload: dict, tenant_id: str | None = None
+):
     from worker.tasks import handle_new_alert
 
     job_id = f"incident_{alert_signature}"
+    extra_kwargs = {"tenant_id": tenant_id} if tenant_id is not None else {}
+    extra_kwargs.update(rq_trace_kwargs(current_trace_carrier()))
     return get_queue().enqueue(
         handle_new_alert,
         alert_signature,
         payload,
         job_id=job_id,
         job_timeout=settings.worker_job_timeout_seconds,
-        result_ttl=300,
-        failure_ttl=300,
+        result_ttl=settings.queue_result_ttl_seconds,
+        failure_ttl=settings.queue_failure_ttl_seconds,
+        **extra_kwargs,
+    )
+
+
+def enqueue_code_fix(incident_id: str, tenant_id: str | None = None):
+    from worker.tasks import run_code_fix_job
+
+    return get_queue().enqueue(
+        run_code_fix_job,
+        incident_id,
+        tenant_id,
+        job_id=f"code_fix_{incident_id}",
+        job_timeout=settings.worker_job_timeout_seconds,
+        result_ttl=settings.queue_result_ttl_seconds,
+        failure_ttl=settings.queue_failure_ttl_seconds,
+        **rq_trace_kwargs(current_trace_carrier()),
     )

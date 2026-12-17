@@ -8,6 +8,8 @@ from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field
 
+from app.llm_guardrails import StrictLLMModel
+
 class ResearchResult(BaseModel):
 
     source: Literal["kb", "web", "history"]
@@ -17,26 +19,26 @@ class ResearchResult(BaseModel):
     score: float = Field(default=0.0, ge=0.0, le=1.0)
     is_low_confidence: bool = False
 
-class Diagnosis(BaseModel):
+class Diagnosis(StrictLLMModel):
 
-    diagnosis: str
-    root_cause: str
+    diagnosis: str = Field(min_length=1, max_length=2000)
+    root_cause: str = Field(min_length=1, max_length=4000)
     severity: Literal["low", "medium", "high", "critical"]
-    evidence: list[str] = Field(default_factory=list)
+    evidence: list[str] = Field(default_factory=list, max_length=20)
 
-class Remediation(BaseModel):
+class Remediation(StrictLLMModel):
 
-    remediation_id: str
+    remediation_id: str = Field(min_length=1, max_length=128)
     params: dict[str, str] = Field(default_factory=dict)
-    rationale: str
+    rationale: str = Field(min_length=1, max_length=4000)
 
-class Critique(BaseModel):
+class Critique(StrictLLMModel):
 
     is_valid: bool
     score: int = Field(ge=0, le=100)
-    counterarguments: list[str] = Field(default_factory=list)
+    counterarguments: list[str] = Field(default_factory=list, max_length=20)
 
-    suggested_query: Optional[str] = None
+    suggested_query: Optional[str] = Field(default=None, max_length=1000)
 
 class ExecutionResult(BaseModel):
 
@@ -104,6 +106,7 @@ class OpsFlowState(TypedDict, total=False):
     human_approval: Optional[bool]
     approver: Optional[str]
 
+    report: str
     execution_result: Optional[ExecutionResult]
     sandbox_result: Optional[ExecutionResult]
     sandbox_checks: dict
