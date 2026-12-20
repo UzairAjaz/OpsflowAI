@@ -46,7 +46,7 @@ def main() -> None:
                     thread_id=f"week6-{uuid.uuid4().hex[:8]}",
                     source="cloudwatch",
                     service=SERVICE,
-                    tenant_id="acme",
+                    tenant_id="retriva",
                     error_class="OOMKilled",
                     severity="high",
                     status="approved",

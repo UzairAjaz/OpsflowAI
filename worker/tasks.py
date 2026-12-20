@@ -3,16 +3,31 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
+from app.code_fix.kill_switch import platform_kill_switch_active
 from db.models import Incident, ProcessedAlert
 from db.session import SessionLocal
+from db.tenant_context import set_tenant_context
 from observability.logging import get_logger
+from observability.trace_context import (
+    attached_carrier_context,
+    carrier_from_rq_kwargs,
+)
+from observability.tracing import (
+    get_current_trace_id,
+    set_span_attributes,
+    span,
+)
 from worker.graph_runner import run_incident
 
-def create_incident(alert_signature: str) -> tuple[str, bool]:
+def create_incident(
+    alert_signature: str, *, tenant_id: str | None = None
+) -> tuple[str, bool]:
 
     with SessionLocal() as session:
         row = session.get(ProcessedAlert, alert_signature)
         if row is None:
+            return "", False
+        if tenant_id and row.tenant_id != tenant_id:
             return "", False
         if row.incident_id is not None:
             return str(row.incident_id), False
@@ -25,6 +40,7 @@ def create_incident(alert_signature: str) -> tuple[str, bool]:
             error_class=row.error_class or "unknown",
             severity=row.severity,
             status="pending",
+            trace_id=get_current_trace_id() or None,
         )
         session.add(incident)
         session.flush()
@@ -32,8 +48,70 @@ def create_incident(alert_signature: str) -> tuple[str, bool]:
         session.commit()
         return str(incident.incident_id), True
 
-def handle_new_alert(alert_signature: str, payload: dict, graph=None) -> dict:
-    incident_id, created = create_incident(alert_signature)
+def handle_new_alert(
+    alert_signature: str,
+    payload: dict,
+    graph=None,
+    tenant_id: str | None = None,
+    traceparent: str | None = None,
+    tracestate: str | None = None,
+) -> dict:
+    carrier = carrier_from_rq_kwargs(
+        {"traceparent": traceparent, "tracestate": tracestate}
+    )
+    with attached_carrier_context(carrier):
+        with span(
+            "rq.alert.process",
+            kind="consumer",
+            attributes={
+                "alert.signature": str(alert_signature)[:64],
+                "tenant_id": tenant_id or "",
+            },
+        ) as active:
+            result = _handle_new_alert_impl(
+                alert_signature,
+                payload,
+                graph=graph,
+                tenant_id=tenant_id,
+            )
+            set_span_attributes(
+                active,
+                {
+                    "worker.status": str(result.get("status", "")),
+                    "incident_id": str(result.get("incident_id", "")),
+                },
+            )
+            return result
+
+
+def _handle_new_alert_impl(
+    alert_signature: str,
+    payload: dict,
+    graph=None,
+    tenant_id: str | None = None,
+) -> dict:
+    if platform_kill_switch_active():
+        get_logger(stage="worker").info(
+            "new alert job skipped; platform kill switch is active"
+        )
+        return {"status": "paused", "incident_id": ""}
+    resolved_tenant = (tenant_id or "").strip() or None
+    if resolved_tenant is None:
+        # Resolve the trusted tenant from the already-ingested alert row, not
+        # from the untrusted job payload.
+        set_tenant_context(None, platform_admin=True)
+        with SessionLocal() as lookup_session:
+            alert_row = lookup_session.get(ProcessedAlert, alert_signature)
+            resolved_tenant = alert_row.tenant_id if alert_row is not None else None
+        if not resolved_tenant:
+            # Never leak platform-admin context into the next job on this thread.
+            set_tenant_context(None)
+    if not resolved_tenant:
+        return {"status": "skipped", "incident_id": ""}
+    set_tenant_context(resolved_tenant)
+    incident_id, created = create_incident(
+        alert_signature, tenant_id=resolved_tenant
+    )
     if not created:
         get_logger(stage="worker", incident_id=incident_id).info(
             "incident already exists; skipping"
@@ -73,9 +151,18 @@ def handle_new_alert(alert_signature: str, payload: dict, graph=None) -> dict:
         summary = result["__interrupt__"][0].value
         from integrations.notifications import dispatch_approval
 
-        dispatch_approval(summary)
+        results = dispatch_approval(summary)
+        delivery = ", ".join(
+            f"{result.channel}={'ok' if result.ok else 'failed'}"
+            + (f" ({result.detail})" if result.detail and not result.ok else "")
+            for result in results
+        )
         get_logger(stage="worker", incident_id=incident_id).info(
-            "approval requested; notifications dispatched"
+            f"approval requested; notifications: {delivery}"
+        )
+    elif graph_status == "escalated":
+        get_logger(stage="worker", incident_id=incident_id).warning(
+            "incident escalated before approval; no approval notification sent"
         )
 
     get_logger(stage="worker", incident_id=incident_id, status=graph_status).info(
@@ -86,3 +173,37 @@ def handle_new_alert(alert_signature: str, payload: dict, graph=None) -> dict:
         "incident_id": incident_id,
         "graph_status": graph_status,
     }
+
+
+def run_code_fix_job(
+    incident_id: str,
+    tenant_id: str | None = None,
+    traceparent: str | None = None,
+    tracestate: str | None = None,
+) -> dict:
+    """RQ entry point for a UI-requested code-fix retry."""
+    if platform_kill_switch_active():
+        return {
+            "status": "platform_kill_switch",
+            "incident_id": incident_id,
+        }
+    from app.code_fix.runner import run_code_fix
+
+    carrier = carrier_from_rq_kwargs(
+        {"traceparent": traceparent, "tracestate": tracestate}
+    )
+    with attached_carrier_context(carrier):
+        with span(
+            "rq.code_fix",
+            kind="consumer",
+            attributes={
+                "incident_id": incident_id,
+                "tenant_id": tenant_id or "",
+            },
+        ) as active:
+            result = run_code_fix(uuid.UUID(incident_id), tenant_id=tenant_id)
+            set_span_attributes(
+                active,
+                {"worker.status": str(result.get("status", ""))},
+            )
+            return result

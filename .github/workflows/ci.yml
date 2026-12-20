@@ -1,0 +1,190 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        # PostgreSQL 14 with the pgvector extension used by the rulebook migration.
+        image: pgvector/pgvector:pg14
+        env:
+          POSTGRES_USER: opsflow
+          POSTGRES_PASSWORD: opsflow
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U opsflow -d postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      PYTHONUNBUFFERED: "1"
+      ENVIRONMENT: local
+      DATABASE_URL: postgresql+psycopg://opsflow:opsflow@localhost:5432/opsflow
+      REDIS_URL: redis://localhost:6379/0
+      POSTGRES_USER: opsflow
+      POSTGRES_PASSWORD: opsflow
+      POSTGRES_DB: opsflow
+      REDIS_PORT: "6379"
+      CHECKPOINTER: memory
+      CHECKPOINT_DB: opsflow.sqlite
+
+      # Auth / secrets (test-only values)
+      AUTH_DEV_MODE: "true"
+      DEV_TENANT_ID: retriva
+      TENANT_API_KEYS: ""
+      AUTH_JWT_SECRET: ci-test-jwt-secret-not-for-production-0123456789
+      AUTH_JWT_ALGORITHM: HS256
+      AUTH_TOKEN_TTL_MINUTES: "30"
+      AUTH_COOKIE_SECURE: "false"
+      APP_PUBLIC_URL: http://127.0.0.1:5173
+      APPROVAL_TOKEN_SECRET: ci-test-approval-token-secret-0123456789
+      WEBHOOK_SECRET: ci-test-webhook-secret-0123456789
+      SECRETS_ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      SECRETS_KEY_VERSION: v1
+
+      # Feature/behavior overrides matching the local regression setup
+      CODE_FIX_ENABLED: "true"
+      CODE_FIX_ANALYSIS_ONLY: "false"
+      DRY_RUN: "true"
+      AUTO_APPROVE: "false"
+      SANDBOX_BACKEND: fake
+      SANDBOX_MAX_ATTEMPTS: "1"
+      LLM_TEMPERATURE: "0"
+      MAX_LOOPS: "1"
+      CONFIDENCE_THRESHOLD: "0"
+      WEB_MAX_RESULTS: "1"
+      EMBEDDING_BACKEND: fake
+      SEVERITY_USE_LLM: "false"
+      KB_BACKEND: none
+      INGESTION_PLATFORM_FALLBACK: "false"
+      INGESTION_RUN_CODE_FIX: "true"
+      VERIFICATION_LOG_SOURCE: cloudwatch
+
+      # Offline/no-real-service settings
+      OLLAMA_BASE_URL: http://127.0.0.1:9
+      AWS_ENDPOINT_URL: http://127.0.0.1:9
+      AWS_ACCESS_KEY_ID: testing
+      AWS_SECRET_ACCESS_KEY: testing
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_REGION: us-east-1
+      AWS_EC2_METADATA_DISABLED: "true"
+      SQS_ALERT_QUEUE_URL: ""
+      SMTP_HOST: ""
+      SMTP_EMAIL: ""
+      SMTP_APP_PASSWORD: ""
+      SMTP_PASSWORD: ""
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Create opsflow database
+        run: |
+          python - <<'PY'
+          import psycopg
+
+          with psycopg.connect(
+              "postgresql://opsflow:opsflow@localhost:5432/postgres",
+              autocommit=True,
+          ) as connection:
+              exists = connection.execute(
+                  "SELECT 1 FROM pg_database WHERE datname = 'opsflow'"
+              ).fetchone()
+              if not exists:
+                  connection.execute("CREATE DATABASE opsflow")
+          PY
+
+      - name: Run migrations
+        run: python -m alembic upgrade head
+
+      - name: Seed baseline Retriva tenant
+        run: |
+          python - <<'PY'
+          from db.models import Tenant
+          from db.session import SessionLocal
+
+          with SessionLocal() as session:
+              if session.get(Tenant, "retriva") is None:
+                  session.add(
+                      Tenant(
+                          tenant_id="retriva",
+                          name="Retriva AI",
+                          slug="retriva",
+                          status="active",
+                          plan="free",
+                      )
+                  )
+                  session.commit()
+          PY
+
+      - name: Run backend test suite
+        run: python tests/run_all.py
+
+  ui:
+    name: UI Typecheck & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install UI dependencies
+        working-directory: ui
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: ui
+        run: npm run typecheck
+
+      - name: Build
+        working-directory: ui
+        run: npm run build

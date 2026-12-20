@@ -1,0 +1,415 @@
+export type DashboardSummary = {
+  open: number;
+  resolved: number;
+  resurfaced: number;
+  awaiting_approval: number;
+  awaiting_review: number;
+  resolved_last_7d: number;
+  resurfaced_last_7d: number;
+  dlq_depth: number | null;
+};
+
+export type TrendPoint = {
+  date: string;
+  open: number;
+  resolved: number;
+  resurfaced: number;
+  total: number;
+};
+
+export type IntegrationHealth = {
+  name: string;
+  status: "ok" | "degraded" | "down" | "unknown";
+  latency_ms: number | null;
+  detail: string;
+};
+
+export type HealthResponse = {
+  checked_at: string;
+  integrations: IntegrationHealth[];
+};
+
+export type RoutingFallback =
+  | "project_branch"
+  | "manual_review"
+  | "analysis_only";
+
+export type ProjectRoute = {
+  route_id: string;
+  source_log_group: string;
+  target_branch: string;
+  environment: string | null;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ProjectRouteInput = {
+  source_log_group: string;
+  target_branch: string;
+  environment?: string | null;
+};
+
+export type Project = {
+  mapping_id: string;
+  tenant_id: string;
+  service: string;
+  repo_full_name: string;
+  repo_url: string;
+  repo_path: string;
+  target_branch: string;
+  routing_fallback: RoutingFallback;
+  routes: ProjectRoute[];
+  github_installation_id?: number | null;
+  ingestion_mode?: string;
+  ingestion_status?: string;
+  ingestion_last_error?: string | null;
+  last_ingested_at?: string | null;
+  test_command: string | null;
+  local_repo_root: string | null;
+  language: string;
+  log_group: string | null;
+  enabled: boolean;
+  code_fix_enabled: boolean;
+  effective_code_fix_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ProjectCreate = {
+  tenant_id?: string;
+  service: string;
+  repo_url: string;
+  repo_path?: string;
+  target_branch: string;
+  routing_fallback: RoutingFallback;
+  routes: ProjectRouteInput[];
+  github_installation_id?: number | null;
+  ingestion_mode?: "cloudwatch_poll" | "legacy_sqs";
+  test_command?: string | null;
+  local_repo_root?: string | null;
+  language?: string;
+  log_group?: string | null;
+  enabled: boolean;
+  code_fix_enabled: boolean;
+};
+
+export type ProjectUpdate = {
+  repo_url?: string;
+  repo_path?: string;
+  target_branch?: string;
+  routing_fallback?: RoutingFallback;
+  routes?: ProjectRouteInput[];
+  github_installation_id?: number | null;
+  ingestion_mode?: "cloudwatch_poll" | "legacy_sqs";
+  test_command?: string | null;
+  local_repo_root?: string | null;
+  language?: string;
+  log_group?: string | null;
+  enabled?: boolean;
+  code_fix_enabled?: boolean;
+};
+
+export type ProjectKillSwitch = {
+  mapping_id: string;
+  tenant_id: string;
+  service: string;
+  enabled: boolean;
+  code_fix_enabled: boolean;
+  effective_enabled: boolean;
+};
+
+export type KillSwitchState = {
+  environment_enabled: boolean;
+  global_enabled: boolean;
+  global_effective: boolean;
+  analysis_only: boolean;
+  projects: ProjectKillSwitch[];
+};
+
+export type MembershipSummary = {
+  tenant_id: string;
+  name: string;
+  slug: string;
+  role: string;
+  status: string;
+  logo_url?: string | null;
+};
+
+export type Principal = {
+  user_id?: string | null;
+  tenant_id: string;
+  subject: string;
+  role: string;
+  email?: string | null;
+  display_name?: string | null;
+  is_platform_admin?: boolean;
+  memberships?: MembershipSummary[];
+};
+
+export type AuthResponse = {
+  access_token: string;
+  token_type: string;
+  expires_in: number;
+  principal: Principal;
+};
+
+export type TimelineEvent = {
+  type: string;
+  label: string;
+  timestamp: string;
+  actor: string;
+  details: Record<string, unknown>;
+};
+
+export type ProjectSummary = {
+  mapping_id: string | null;
+  tenant_id: string;
+  service: string;
+  repo_full_name: string | null;
+  repo_url: string | null;
+  target_branch: string | null;
+  routing_fallback: string | null;
+  test_command: string | null;
+  local_repo_root: string | null;
+  log_group: string | null;
+  enabled: boolean;
+  code_fix_enabled: boolean;
+};
+
+export type IncidentSummary = {
+  incident_id: string;
+  thread_id: string;
+  tenant_id: string;
+  service: string;
+  environment: string | null;
+  error_class: string | null;
+  error_message: string | null;
+  severity: string;
+  status: string;
+  stage: string;
+  approval_type: "remediation" | "draft_pr" | null;
+  occurrences: number;
+  first_seen: string | null;
+  last_seen: string | null;
+  created_at: string;
+  file_path: string | null;
+  line_number: number | null;
+  commit_sha: string | null;
+  fix_status: string | null;
+  ci_status: string | null;
+  pr_number: number | null;
+  pr_url: string | null;
+  pr_state: string | null;
+  verification_status: string | null;
+  analysis_only: boolean;
+};
+
+export type IncidentListResponse = {
+  items: IncidentSummary[];
+  next_cursor: string | null;
+  total: number;
+};
+
+export type ValidationResult = {
+  static?: {
+    ok: boolean;
+    errors: string[];
+    added_lines: number;
+    removed_lines: number;
+  };
+  tests?: {
+    status: string;
+    command: string;
+    exit_code: number | null;
+    duration_ms: number;
+    output: string;
+    error: string;
+  };
+};
+
+export type IncidentDetail = IncidentSummary & {
+  source: string;
+  log_group: string | null;
+  log_stream: string | null;
+  error_fingerprint: string | null;
+  trace_id: string | null;
+  request_id: string | null;
+  stack_trace: string | null;
+  fix_error: string | null;
+  branch_name: string | null;
+  patch_diff: string | null;
+  validation_result: ValidationResult | null;
+  model_name: string | null;
+  fix_commit_sha: string | null;
+  merged_at: string | null;
+  merge_commit_sha: string | null;
+  verification_started_at: string | null;
+  verification_deadline: string | null;
+  revert_pr_number: number | null;
+  revert_pr_url: string | null;
+  revert_status: string | null;
+  resolved_at: string | null;
+  resolved_target_branch: string | null;
+  route_id: string | null;
+  routing_source: string | null;
+  routing_route: ProjectRoute | null;
+  project: ProjectSummary | null;
+  timeline: TimelineEvent[];
+};
+
+export type ApprovalQueueItem = {
+  thread_id: string;
+  approval_type: "remediation" | "draft_pr";
+  tenant_id: string;
+  service: string;
+  error_class: string | null;
+  error_message: string | null;
+  severity: string;
+  status: string;
+  created_at: string;
+  approval_requested_at: string | null;
+  pr_number: number | null;
+  pr_url: string | null;
+  ci_status: string | null;
+  fix_status: string | null;
+  occurrences: number;
+};
+
+export type ApprovalQueueResponse = {
+  items: ApprovalQueueItem[];
+  total: number;
+};
+
+export type IncidentActionResponse = {
+  status: string;
+  thread_id: string;
+  detail: Record<string, unknown>;
+};
+
+export type ApprovalDecisionResponse = {
+  status: string;
+  thread_id: string;
+  approved?: boolean;
+  approver?: string;
+  source?: string;
+  reason?: string;
+  graph_status?: string | null;
+};
+
+export type AwsCredentialType = "role_arn" | "access_key";
+
+export type AwsCredentialInput = {
+  auth_type: AwsCredentialType;
+  region: string;
+  role_arn?: string | null;
+  external_id?: string | null;
+  access_key_id?: string | null;
+  secret_access_key?: string | null;
+  log_groups: string[];
+};
+
+export type TeamRole = "owner" | "admin" | "approver" | "responder" | "viewer";
+
+export type TeamMember = {
+  user_id: string;
+  email: string;
+  display_name: string | null;
+  role: TeamRole;
+  status: string;
+  last_login_at: string | null;
+  joined_at: string;
+};
+
+export type TeamInvitation = {
+  invitation_id: string;
+  email: string;
+  role: TeamRole;
+  expires_at: string;
+  created_at: string;
+  invite_url: string | null;
+  email_sent: boolean;
+  email_detail: string;
+};
+
+export type AuditEvent = {
+  log_id: string;
+  tenant_id: string;
+  incident_id: string | null;
+  project_id: string | null;
+  project_name: string | null;
+  action: string;
+  actor: string;
+  actor_user_id: string | null;
+  ip: string | null;
+  user_agent: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+};
+
+export type WorkspaceSummary = {
+  tenant_id: string;
+  name: string;
+  slug: string;
+  role: TeamRole;
+  status: string;
+  description?: string | null;
+};
+
+export type WorkspaceCreateInput = {
+  name: string;
+  description?: string;
+};
+
+export type WorkspaceExport = {
+  exported_at: string;
+  workspace: {
+    tenant_id: string;
+    name: string;
+    slug: string;
+    plan: string;
+    status: string;
+    created_at: string | null;
+  };
+  members: TeamMember[];
+  projects: Array<Record<string, unknown>>;
+  incidents: Array<Record<string, unknown>>;
+  audit: Array<Record<string, unknown>>;
+};
+
+export type SampleIncidentResponse = {
+  incident_id: string;
+  thread_id: string;
+  service: string;
+  status: string;
+  analysis_only: boolean;
+  message: string;
+};
+
+export type AwsSetupInfo = {
+  opsflow_account_id: string | null;
+  role_auth_preferred: boolean;
+  validation_timeout_seconds: number;
+};
+
+export type AwsValidationResult = {
+  account_id: string;
+  arn: string;
+  region: string;
+  auth_type: AwsCredentialType;
+  log_groups: string[];
+  validated_at: string;
+};
+
+export type AwsCredentialSummary = {
+  provider: string;
+  credential_type: string;
+  region: string;
+  account_id: string | null;
+  arn: string | null;
+  log_groups: string[];
+  status: string;
+  last4: string | null;
+  last_validated_at: string | null;
+  updated_at: string | null;
+};

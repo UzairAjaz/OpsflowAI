@@ -32,10 +32,23 @@ def _required(payload: dict[str, Any], key: str) -> str:
         raise AlertValidationError(f"missing or invalid '{key}'")
     return value.strip()
 
-def normalize_alert(payload: dict[str, Any]) -> Alert:
+def normalize_alert(
+    payload: dict[str, Any],
+    *,
+    trusted_tenant_id: str | None = None,
+    trusted_service: str | None = None,
+) -> Alert:
     source = _required(payload, "source")
-    service = _required(payload, "service")
-    tenant_id = str(payload.get("tenant_id") or "default").strip() or "default"
+    # Callers with a trusted route/queue/tenant context pass these explicitly;
+    # direct callers retain the legacy payload fallback for compatibility.
+    trusted_service_value = (trusted_service or "").strip()
+    service = trusted_service_value or _required(payload, "service")
+    trusted_tenant_value = (trusted_tenant_id or "").strip()
+    tenant_id = (
+        trusted_tenant_value
+        or str(payload.get("tenant_id") or "default").strip()
+        or "default"
+    )
     error_class = str(payload.get("error_class") or "unknown").strip()
     raw_log = str(payload.get("raw_log") or "")
 
@@ -46,10 +59,12 @@ def normalize_alert(payload: dict[str, Any]) -> Alert:
     if severity_hint not in SEVERITY_HINTS:
         severity_hint = "info"
 
+    # Tenant identity is part of the dedupe identity: identical errors or
+    # event IDs in two tenants must never collide or merge.
     if event_id:
-        identity = f"{source}|event:{event_id}"
+        identity = f"{tenant_id}|{source}|{service}|event:{event_id}"
     else:
-        identity = f"{source}|{service}|{error_class}|{raw_log}"
+        identity = f"{tenant_id}|{source}|{service}|{error_class}|{raw_log}"
     alerts_signature = hashlib.sha256(identity.encode("utf-8")).hexdigest()
     fingerprint = f"svc:{service}|err:{error_class}"
 
