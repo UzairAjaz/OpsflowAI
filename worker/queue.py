@@ -18,6 +18,10 @@ def get_connection() -> Redis:
 def get_queue() -> Queue:
     return Queue(QUEUE_NAME, connection=get_connection())
 
+
+def get_health_queue() -> Queue:
+    return Queue(settings.health_queue_name, connection=get_connection())
+
 def enqueue_incident(
     alert_signature: str, payload: dict, tenant_id: str | None = None
 ):
@@ -46,6 +50,21 @@ def enqueue_code_fix(incident_id: str, tenant_id: str | None = None):
         incident_id,
         tenant_id,
         job_id=f"code_fix_{incident_id}",
+        job_timeout=settings.worker_job_timeout_seconds,
+        result_ttl=settings.queue_result_ttl_seconds,
+        failure_ttl=settings.queue_failure_ttl_seconds,
+        **rq_trace_kwargs(current_trace_carrier()),
+    )
+
+
+def enqueue_health_scan(scan_id: str, tenant_id: str | None = None):
+    from worker.tasks import run_health_scan_job
+
+    return get_health_queue().enqueue(
+        run_health_scan_job,
+        scan_id,
+        tenant_id,
+        job_id=f"health_scan_{scan_id}",
         job_timeout=settings.worker_job_timeout_seconds,
         result_ttl=settings.queue_result_ttl_seconds,
         failure_ttl=settings.queue_failure_ttl_seconds,

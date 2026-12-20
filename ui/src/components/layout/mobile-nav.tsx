@@ -1,4 +1,5 @@
 import {
+  Activity,
   FolderGit2,
   LayoutDashboard,
   LifeBuoy,
@@ -16,6 +17,7 @@ const items = [
   { label: "Incidents", to: "/incidents", icon: TriangleAlert },
   { label: "Approvals", to: "/approvals", icon: ShieldCheck },
   { label: "Projects", to: "/projects", icon: FolderGit2 },
+  { label: "Health", to: "/repository-health", icon: Activity },
   { label: "Settings", to: "/settings", icon: Settings },
   { label: "Audit", to: "/audit", icon: ScrollText },
   { label: "Help", to: "/help", icon: LifeBuoy },

@@ -212,6 +212,64 @@ export function auditSummary(
         approver ? ` · ${approver}` : ""
       }`;
     }
+    case "health.scan_requested":
+      return `Queued repository health scan${
+        text(d.trigger) ? ` (${text(d.trigger)})` : ""
+      }${text(d.base_branch) ? ` on ${text(d.base_branch)}` : ""}`;
+    case "health.scan_completed": {
+      const total = text(d.findings_total);
+      const newFindings = text(d.findings_new);
+      const resolved = text(d.findings_resolved);
+      const files = text(d.files_scanned);
+      const pieces = [
+        files ? `${files} files` : null,
+        total !== null ? `${total} findings` : null,
+        newFindings !== null ? `${newFindings} new` : null,
+        resolved !== null ? `${resolved} resolved` : null,
+      ].filter(Boolean);
+      return `Completed repository health scan${pieces.length ? ` · ${pieces.join(" · ")}` : ""}`;
+    }
+    case "health.scan_failed": {
+      const error = text(d.error);
+      return `Repository health scan failed${error ? `: ${truncate(error, 140)}` : ""}`;
+    }
+    case "health.finding_ignored":
+      return `Ignored repository health finding${reason ? ` · ${truncate(reason, 100)}` : ""}`;
+    case "health.finding_reopened":
+      return "Reopened repository health finding";
+    case "health.finding_feedback": {
+      const decision = text(d.decision)?.replace(/_/g, " ") ?? "feedback";
+      return `Recorded health finding feedback: ${decision}`;
+    }
+    case "health.pr_opened": {
+      const pr = text(d.pr_number) ? ` #${text(d.pr_number)}` : "";
+      const branch = text(d.branch) ? ` from ${text(d.branch)}` : "";
+      return `Opened health Draft PR${pr}${branch}`;
+    }
+    case "health.pr_exists": {
+      const pr = text(d.pr_number) ? ` #${text(d.pr_number)}` : "";
+      return `Linked existing health Draft PR${pr}`;
+    }
+    case "health.pr_closed_ci_failed":
+      return "Closed health Draft PR after CI failure";
+    case "health.patch_invalid": {
+      const errors = Array.isArray(d.errors)
+        ? d.errors.map((item) => String(item)).join("; ")
+        : text(d.error);
+      return `Health patch rejected${errors ? `: ${truncate(errors, 140)}` : ""}`;
+    }
+    case "health.tests_failed": {
+      const status = text(d.status);
+      return `Health fix tests failed${status ? ` (${status})` : ""}`;
+    }
+    case "health.fix_skipped": {
+      const skippedReason = text(d.reason);
+      return `Health fix skipped${skippedReason ? ` (${skippedReason})` : ""}`;
+    }
+    case "health.fix_failed": {
+      const error = text(d.error);
+      return `Health fix failed${error ? `: ${truncate(error, 140)}` : ""}`;
+    }
     case "rulebook.create":
     case "rulebook.update":
     case "rulebook.delete": {
@@ -225,6 +283,11 @@ export function auditSummary(
       if (action.startsWith("code_fix.ci_")) {
         return `CI checks ${action
           .slice("code_fix.ci_".length)
+          .replaceAll("_", " ")}`;
+      }
+      if (action.startsWith("health.ci_")) {
+        return `Health CI checks ${action
+          .slice("health.ci_".length)
           .replaceAll("_", " ")}`;
       }
       const fallback = fallbackSummary(d);

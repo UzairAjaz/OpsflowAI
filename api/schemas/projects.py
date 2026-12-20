@@ -87,6 +87,11 @@ class ProjectCreate(BaseModel):
     log_group: str | None = Field(default=None, max_length=255)
     enabled: bool = True
     code_fix_enabled: bool = True
+    health_scan_enabled: bool = False
+    health_auto_fix_enabled: bool = False
+    health_excluded_paths: str | None = Field(default=None, max_length=4000)
+    health_severity_threshold: Literal["low", "medium", "high", "critical"] = "low"
+    health_scan_interval_minutes: int = Field(default=1440, ge=1, le=43200)
 
     @field_validator("target_branch")
     @classmethod
@@ -116,6 +121,11 @@ class ProjectUpdate(BaseModel):
     log_group: str | None = Field(default=None, max_length=255)
     enabled: bool | None = None
     code_fix_enabled: bool | None = None
+    health_scan_enabled: bool | None = None
+    health_auto_fix_enabled: bool | None = None
+    health_excluded_paths: str | None = Field(default=None, max_length=4000)
+    health_severity_threshold: Literal["low", "medium", "high", "critical"] | None = None
+    health_scan_interval_minutes: int | None = Field(default=None, ge=1, le=43200)
 
     @field_validator("target_branch")
     @classmethod
@@ -153,6 +163,12 @@ class ProjectRead(BaseModel):
     enabled: bool
     code_fix_enabled: bool
     effective_code_fix_enabled: bool
+    health_scan_enabled: bool = False
+    health_auto_fix_enabled: bool = False
+    health_excluded_paths: str | None = None
+    health_severity_threshold: str = "low"
+    health_scan_interval_minutes: int = 1440
+    last_health_scan_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

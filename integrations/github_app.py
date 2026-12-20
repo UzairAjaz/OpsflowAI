@@ -163,6 +163,24 @@ class GitHubAppClient:
         content = base64.b64decode(data["content"]).decode("utf-8")
         return content, data["sha"]
 
+    def get_tree(self, sha: str, *, recursive: bool = True) -> dict[str, Any]:
+        return self._request(
+            "GET",
+            f"/git/trees/{sha}",
+            params={"recursive": "1"} if recursive else None,
+        )
+
+    def get_blob(self, sha: str) -> tuple[str, str]:
+        data = self._request("GET", f"/git/blobs/{sha}")
+        encoding = data.get("encoding")
+        if encoding == "base64":
+            content = base64.b64decode(data.get("content") or "").decode("utf-8")
+        elif encoding in {"utf-8", "utf8"}:
+            content = str(data.get("content") or "")
+        else:
+            raise GitHubAppError(f"unexpected blob encoding for {sha}")
+        return content, str(data.get("sha") or sha)
+
     def create_blob(self, content: str) -> str:
         data = self._request(
             "POST",
@@ -171,23 +189,86 @@ class GitHubAppClient:
         )
         return data["sha"]
 
-    def create_tree(self, base_tree_sha: str, path: str, blob_sha: str) -> str:
+    def create_tree_multi(
+        self,
+        base_tree_sha: str,
+        files: list[dict[str, Any]],
+    ) -> str:
+        """Create a tree from multiple file changes (or deletions)."""
+        entries: list[dict[str, Any]] = []
+        for item in files:
+            path = str(item.get("path") or "").replace("\\", "/").lstrip("/")
+            if not path:
+                raise GitHubAppError("tree entry path is required")
+            deleting = bool(item.get("delete"))
+            entries.append(
+                {
+                    "path": path,
+                    "mode": str(item.get("mode") or "100644"),
+                    "type": "blob",
+                    "sha": None if deleting else item.get("blob_sha"),
+                }
+            )
         data = self._request(
             "POST",
             "/git/trees",
-            json={
-                "base_tree": base_tree_sha,
-                "tree": [
-                    {
-                        "path": path,
-                        "mode": "100644",
-                        "type": "blob",
-                        "sha": blob_sha,
-                    }
-                ],
-            },
+            json={"base_tree": base_tree_sha, "tree": entries},
         )
         return data["sha"]
+
+    def create_tree(self, base_tree_sha: str, path: str, blob_sha: str) -> str:
+        return self.create_tree_multi(
+            base_tree_sha,
+            [{"path": path, "blob_sha": blob_sha}],
+        )
+
+    def find_open_pull_request(
+        self,
+        *,
+        head_branch: str,
+        base_branch: str,
+    ) -> PullRequestInfo | None:
+        owner = self.repo.split("/", 1)[0]
+        data = self._request(
+            "GET",
+            "/pulls",
+            params={
+                "head": f"{owner}:{head_branch}",
+                "base": base_branch,
+                "state": "open",
+                "per_page": 10,
+            },
+        )
+        if not isinstance(data, list) or not data:
+            return None
+        item = data[0]
+        if not isinstance(item, dict):
+            return None
+        return PullRequestInfo(
+            number=item["number"],
+            url=item["html_url"],
+            state=item.get("state", "open"),
+            draft=bool(item.get("draft")),
+            head_sha=(item.get("head") or {}).get("sha", ""),
+            base_branch=(item.get("base") or {}).get("ref", base_branch),
+        )
+
+    def get_branch_object(self, branch: str) -> str | None:
+        try:
+            data = self._request(
+                "GET",
+                f"/git/ref/heads/{quote(branch, safe='/')}",
+            )
+        except GitHubAppError as exc:
+            if "(404)" in str(exc) or "404" in str(exc):
+                return None
+            raise
+        if isinstance(data, dict):
+            return (data.get("object") or {}).get("sha")
+        return None
+
+    def update_pr_state(self, number: int, *, state: str) -> dict[str, Any]:
+        return self._request("PATCH", f"/pulls/{number}", json={"state": state})
 
     def create_commit(
         self, *, message: str, tree_sha: str, parent_sha: str

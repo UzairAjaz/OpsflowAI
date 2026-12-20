@@ -38,6 +38,11 @@ const ProjectsPage = lazy(() =>
     default: module.ProjectsPage,
   })),
 );
+const RepositoryHealthPage = lazy(() =>
+  import("@/pages/repository-health-page").then((module) => ({
+    default: module.RepositoryHealthPage,
+  })),
+);
 const SettingsPage = lazy(() =>
   import("@/pages/settings-page").then((module) => ({
     default: module.SettingsPage,
@@ -91,6 +96,7 @@ export function App() {
             <Route path="/incidents/:threadId" element={<IncidentDetailPage />} />
             <Route path="/approvals" element={<ApprovalsPage />} />
             <Route path="/projects" element={<ProjectsPage />} />
+            <Route path="/repository-health" element={<RepositoryHealthPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/onboarding" element={<OnboardingPage />} />
             <Route path="/audit" element={<AuditPage />} />

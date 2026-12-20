@@ -8,6 +8,8 @@ from db.models import SystemSetting, TenantSetting
 
 GLOBAL_CODE_FIX_KEY = "code_fix.global_enabled"
 ANALYSIS_ONLY_KEY = "code_fix.analysis_only"
+HEALTH_GLOBAL_ENABLED_KEY = "health_agent.global_enabled"
+HEALTH_TENANT_ENABLED_KEY = "health_agent.enabled"
 
 
 def get_setting(
@@ -88,6 +90,8 @@ def set_bool(
 __all__ = [
     "ANALYSIS_ONLY_KEY",
     "GLOBAL_CODE_FIX_KEY",
+    "HEALTH_GLOBAL_ENABLED_KEY",
+    "HEALTH_TENANT_ENABLED_KEY",
     "get_bool",
     "get_setting",
     "set_bool",

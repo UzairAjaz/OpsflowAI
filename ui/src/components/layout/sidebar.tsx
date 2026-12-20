@@ -1,4 +1,5 @@
 import {
+  Activity,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -44,6 +45,7 @@ const navigation = [
   { label: "Incidents", to: "/incidents", icon: TriangleAlert },
   { label: "Approvals", to: "/approvals", icon: ShieldCheck },
   { label: "Projects", to: "/projects", icon: FolderGit2 },
+  { label: "Repository health", to: "/repository-health", icon: Activity },
 ];
 
 const configure = [

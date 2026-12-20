@@ -425,3 +425,70 @@ def send_gmail_event(
         return NotificationResult(channel="gmail", ok=True, detail="sent")
     except Exception as exc:
         return NotificationResult(channel="gmail", ok=False, detail=str(exc))
+
+
+def send_gmail_health_event(
+    *,
+    event: Literal["pr_created", "ci_failed"],
+    finding,
+    service_name: str = "",
+) -> NotificationResult:
+    """Send an optional Gmail notification for a proactive health event."""
+    if not settings.smtp_email or not settings.smtp_app_password:
+        return NotificationResult(
+            channel="gmail",
+            ok=False,
+            detail="SMTP_EMAIL/SMTP_APP_PASSWORD not configured",
+        )
+    recipient = settings.manager_email or settings.smtp_to
+    if not recipient:
+        return NotificationResult(channel="gmail", ok=False, detail="manager email missing")
+
+    subject_by_event = {
+        "pr_created": "Repository health Draft PR created",
+        "ci_failed": "Repository health Draft PR CI failed",
+    }
+    evidence = finding.evidence if isinstance(finding.evidence, dict) else {}
+    excerpt = str(evidence.get("excerpt") or "")[:500]
+    location = f"{finding.file_path or 'unknown'}:{finding.line_start or '?'}"
+    lines = [
+        "OpsFlow AI repository health notification",
+        "",
+        f"Event: {subject_by_event[event]}",
+        f"Finding: {finding.finding_id}",
+        f"Service: {service_name or 'unknown'}",
+        f"Rule: {finding.rule_id}",
+        f"Severity: {finding.severity}",
+        f"Title: {finding.title}",
+        f"Location: {location}",
+    ]
+    if finding.pr_url:
+        lines.append(f"Draft PR #{finding.pr_number or ''}: {finding.pr_url}")
+    if finding.ci_status:
+        lines.append(f"CI status: {finding.ci_status}")
+    if excerpt:
+        lines.extend(["", "Evidence (redacted):", excerpt])
+    lines.extend(
+        [
+            "",
+            "This is an automated notification from OpsFlow AI.",
+            "Human review and approval are required. Auto-merge is disabled.",
+        ]
+    )
+    message = EmailMessage()
+    message["Subject"] = f"[OpsFlow] {subject_by_event[event]} - {finding.rule_id}"
+    message["From"] = settings.smtp_email
+    message["To"] = recipient
+    message.set_content("\n".join(lines))
+    try:
+        with smtplib.SMTP(
+            "smtp.gmail.com",
+            587,
+            timeout=settings.notification_timeout_seconds,
+        ) as smtp:
+            smtp.starttls()
+            smtp.login(settings.smtp_email, settings.smtp_app_password)
+            smtp.send_message(message)
+        return NotificationResult(channel="gmail", ok=True, detail="sent")
+    except Exception as exc:
+        return NotificationResult(channel="gmail", ok=False, detail=str(exc))

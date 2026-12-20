@@ -1,4 +1,5 @@
 import {
+  Activity,
   ArrowRight,
   CheckCircle2,
   FolderGit2,
@@ -97,6 +98,15 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         icon: FolderGit2,
         keywords: "repository repo mapping routes",
         run: go("/projects"),
+      },
+      {
+        id: "repository-health",
+        label: "Repository health",
+        description: "Proactive scans, findings, and Draft PRs",
+        group: "Navigate",
+        icon: Activity,
+        keywords: "health agent scan secrets security dependencies tests findings",
+        run: go("/repository-health"),
       },
       {
         id: "settings",

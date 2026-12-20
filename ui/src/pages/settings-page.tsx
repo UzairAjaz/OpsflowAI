@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/page-header";
 import { HealthStrip } from "@/components/dashboard/health-strip";
 import { AppearancePanel } from "@/components/settings/appearance-panel";
 import { GlobalKillSwitchCard } from "@/components/settings/global-kill-switch-card";
+import { HealthAgentSwitchCard } from "@/components/settings/health-agent-switch-card";
 import { ProjectKillSwitchTable } from "@/components/settings/project-kill-switch-table";
 import { TeamPanel } from "@/components/settings/team-panel";
 import { WorkspaceDataPanel } from "@/components/settings/workspace-data-panel";
@@ -94,6 +95,7 @@ export function SettingsPage() {
                 loading={killSwitch.isLoading}
                 canManage={canManage}
               />
+              <HealthAgentSwitchCard canManage={canManage} />
               <p className="px-1 text-[10px] leading-5 text-muted-foreground">
                 Effective code fixing requires the environment master switch, the
                 global switch, and the project switch to all be enabled.

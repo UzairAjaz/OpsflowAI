@@ -74,6 +74,10 @@ reads. The legacy single-account Lambda → SQS path remains available as
 
 The code-fix runner polls the fix commit's check runs (`integrations/github_app.py`), and the verification worker polls merged PRs and CloudWatch. This avoids exposing a public webhook endpoint and keeps the zero-cost deployment small.
 
+### Proactive Repository Health Agent
+
+A separate multi-agent pipeline lives under `app/agents/` (shared runtime in `app/agents/runtime/`, built-in agents in `app/agents/health/`). It snapshots a project repository (local git preferred, GitHub tree/blob fallback), runs deterministic scanners (Python AST, secret patterns, security patterns, dependency manifests, test-gap heuristics) and optional bounded Ollama review, persists deduplicated tenant-scoped findings (`health_scans`, `health_findings`, `health_llm_cache` with forced RLS), and exposes them through `/api/v1/repository-health` and the **Repository health** UI page. Scans can be triggered manually, by the scheduler worker, or by the signed GitHub push webhook; the dedicated RQ `health` queue keeps scans from blocking incident jobs. Allowlisted deterministic fixes (currently unused imports) can open Draft PRs after validation and disposable-worktree tests. See [Repository Health Agent](./14-repository-health.md).
+
 ## Distributed tracing
 
 OpenTelemetry spans connect the event-driven lifecycle: API/webhook or CloudWatch

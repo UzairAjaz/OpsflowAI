@@ -29,6 +29,8 @@ TESTS = [
     "tests.check_llm_guardrails",
     "tests.check_trace_context",
     "tests.check_distributed_tracing",
+    "tests.check_repository_health_scanners",
+    "tests.check_repository_health",
     "tests.check_ratelimit",
     "tests.check_durable_checkpoint",
     "tests.check_worker",

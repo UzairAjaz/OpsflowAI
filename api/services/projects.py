@@ -82,6 +82,12 @@ def project_read(mapping: RepositoryMapping, *, global_enabled: bool) -> Project
         effective_code_fix_enabled=_effective_code_fix(
             mapping, global_enabled=global_enabled
         ),
+        health_scan_enabled=bool(mapping.health_scan_enabled),
+        health_auto_fix_enabled=bool(mapping.health_auto_fix_enabled),
+        health_excluded_paths=mapping.health_excluded_paths,
+        health_severity_threshold=mapping.health_severity_threshold or "low",
+        health_scan_interval_minutes=int(mapping.health_scan_interval_minutes or 1440),
+        last_health_scan_at=mapping.last_health_scan_at,
         created_at=mapping.created_at,
         updated_at=mapping.updated_at,
     )
@@ -229,6 +235,11 @@ def create_project(
         log_group=_clean_optional(body.log_group),
         enabled=body.enabled,
         code_fix_enabled=body.code_fix_enabled,
+        health_scan_enabled=body.health_scan_enabled,
+        health_auto_fix_enabled=body.health_auto_fix_enabled,
+        health_excluded_paths=_clean_optional(body.health_excluded_paths),
+        health_severity_threshold=body.health_severity_threshold,
+        health_scan_interval_minutes=body.health_scan_interval_minutes,
     )
     session.add(mapping)
     try:
@@ -307,6 +318,21 @@ def update_project(
     if body.code_fix_enabled is not None:
         mapping.code_fix_enabled = body.code_fix_enabled
         changes.append("code_fix_enabled")
+    if body.health_scan_enabled is not None:
+        mapping.health_scan_enabled = body.health_scan_enabled
+        changes.append("health_scan_enabled")
+    if body.health_auto_fix_enabled is not None:
+        mapping.health_auto_fix_enabled = body.health_auto_fix_enabled
+        changes.append("health_auto_fix_enabled")
+    if body.health_excluded_paths is not None:
+        mapping.health_excluded_paths = _clean_optional(body.health_excluded_paths)
+        changes.append("health_excluded_paths")
+    if body.health_severity_threshold is not None:
+        mapping.health_severity_threshold = body.health_severity_threshold
+        changes.append("health_severity_threshold")
+    if body.health_scan_interval_minutes is not None:
+        mapping.health_scan_interval_minutes = body.health_scan_interval_minutes
+        changes.append("health_scan_interval_minutes")
 
     add_audit(
         session,

@@ -44,6 +44,7 @@ The UI runs at `http://localhost:5173`. If `SQS_ALERT_QUEUE_URL` is empty, the c
 | [11 — Ingestion Worker](./11-ingestion-worker.md) | Per-tenant CloudWatch polling, cursors, verification routing |
 | [12 — Team & Hardening](./12-team-and-hardening.md) | Team invitations, password reset, audit, export/delete, security headers |
 | [13 — Architecture Explained](./13-architecture-explained.md) | Simple professional overview of what OpsFlow does and how it works |
+| [14 — Repository Health Agent](./14-repository-health.md) | Proactive multi-agent scans, findings UI/API, SARIF, scheduled/webhook triggers, allowlisted Draft PRs |
 | [Flow Diagrams](./diagrams/README.md) | Plain-English and detailed architecture diagrams (PNG + Mermaid) |
 
 ## Core Workflow

@@ -175,6 +175,42 @@ def _handle_new_alert_impl(
     }
 
 
+def run_health_scan_job(
+    scan_id: str,
+    tenant_id: str | None = None,
+    traceparent: str | None = None,
+    tracestate: str | None = None,
+) -> dict:
+    """RQ entry point for a proactive repository health scan."""
+    from app.agents.runtime.kill_switch import health_platform_kill_switch_active
+
+    if platform_kill_switch_active() or health_platform_kill_switch_active():
+        return {
+            "status": "platform_kill_switch",
+            "scan_id": scan_id,
+        }
+    from app.agents.health.service import run_health_scan
+
+    carrier = carrier_from_rq_kwargs(
+        {"traceparent": traceparent, "tracestate": tracestate}
+    )
+    with attached_carrier_context(carrier):
+        with span(
+            "rq.health_scan",
+            kind="consumer",
+            attributes={
+                "scan_id": scan_id,
+                "tenant_id": tenant_id or "",
+            },
+        ) as active:
+            result = run_health_scan(uuid.UUID(scan_id), tenant_id=tenant_id)
+            set_span_attributes(
+                active,
+                {"worker.status": str(result.get("status", ""))},
+            )
+            return result
+
+
 def run_code_fix_job(
     incident_id: str,
     tenant_id: str | None = None,

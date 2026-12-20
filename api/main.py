@@ -17,6 +17,7 @@ from api.routes.incidents import router as incidents_router
 from api.routes.metrics import router as metrics_router
 from api.routes.onboarding import router as onboarding_router
 from api.routes.projects import router as projects_router
+from api.routes.repository_health import router as repository_health_router
 from api.routes.rulebooks import router as rulebooks_router
 from api.routes.settings import router as settings_router
 from api.routes.team import router as team_router
@@ -74,6 +75,7 @@ app.include_router(dashboard_router)
 app.include_router(health_router)
 app.include_router(onboarding_router)
 app.include_router(projects_router)
+app.include_router(repository_health_router)
 app.include_router(settings_router)
 app.include_router(team_router)
 app.include_router(workspace_router)

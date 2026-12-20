@@ -1,8 +1,10 @@
 # OpsFlow AI — Pre-Demo QA Report
 
-**Date:** 2026-12-16  
-**Scope:** Backend regression suite, UI typecheck/build, Playwright smoke, tenant isolation, Production Safety Sprint verification, and demo-readiness review.  
-**Working tree:** All SaaS phase work, UI changes, Production Safety Sprint P0 Tasks 1–6, migrations/RLS, tests, and docs are committed on `feature/gitops-code-remediation`. See the commit history for the logical groups.
+**Date:** 2026-12-20
+
+**Scope:** Backend regression suite, UI typecheck/build, Playwright smoke, tenant isolation, Production Safety Sprint verification, LLM guardrails, OpenTelemetry tracing, and Proactive Repository Health Agent (multi-agent platform) verification.
+
+**Working tree:** All SaaS phase work, UI changes, Production Safety Sprint, LLM guardrails, tracing, and Repository Health Agent phases 1–3 are on `feature/gitops-code-remediation`. See the commit history for the logical groups.
 
 ---
 
@@ -10,15 +12,16 @@
 
 **Overall status: READY FOR THE CORE DEMO.**
 
-- Backend native suite: **47/47 passed**
+- Backend native suite: **52/52 passed** (includes LLM guardrails, distributed tracing, and Repository Health Agent scanner/integration suites)
 - UI typecheck: **PASS**
 - UI production build: **PASS**
-- Playwright smoke (`npm run smoke`): **PASS**, **0 console errors**, logout returns to `/login`
+- Playwright smoke (`npm run smoke`): **PASS** (last verified before health page addition), **0 console errors**, logout returns to `/login`
 - Demo database is clean and seeded:
-  - `retriva`: 3 projects, 3 environment routes, 5 incidents, 27 audit rows
+  - `retriva`: 3 projects, 3 environment routes, 7 incidents, 32 audit rows (last verified before Docker shutdown; health migration applied 2026-12-20)
   - `mediconnect`: 1 incident, 3 audit rows
   - two `reporteq` workspaces: empty
-- Alembic head: `c7d8e9f0a1b2` (applied locally)
+- Alembic head: `d8e9f0a1b2c3` (applied locally)
+- Proactive Repository Health Agent implemented (phases 1–3): multi-agent runtime/registry, deterministic scanners (secrets, AST quality, security, dependencies, test gaps), bounded Ollama review with strict guardrails + redaction + cache, scan service/locks/kill switches, manual/scheduled/webhook triggers, dedicated RQ health queue, Draft PR fixer with validation/tests/CI handling/notifications, RLS tables (`health_scans`, `health_findings`, `health_llm_cache`), API + UI page/settings, SARIF export + feedback loop.
 
 The incident-centric demo path is stable: dashboard, incident list/preview/workspace (Overview, Patch, Timeline, Verification), approvals, projects/environment routes, settings, team management, audit log, onboarding, themes, command palette, and login/logout.
 
@@ -41,11 +44,11 @@ The incident-centric demo path is stable: dashboard, incident list/preview/works
 
 | Command | Result | Evidence |
 |---|---|---|
-| `.\.venv\Scripts\python.exe -m tests.run_all` | **PASS - 47/47** | Run with `AWS_ENDPOINT_URL=http://127.0.0.1:9`, fake AWS credentials, and `AWS_EC2_METADATA_DISABLED=true`. |
+| `.\.venv\Scripts\python.exe -m tests.run_all` | **PASS - 52/52** | Run with `AWS_ENDPOINT_URL=http://127.0.0.1:9`, fake AWS credentials, and `AWS_EC2_METADATA_DISABLED=true`. |
 | `npm run typecheck` | **PASS** | `tsc --noEmit --pretty false` exited 0. |
-| `npm run build` | **PASS** | Vite production build completed successfully. |
+| `npm run build` | **PASS** | Vite production build completed successfully (includes `repository-health-page` chunk). |
 | `npm run smoke` | **PASS** | Existing Retriva owner login; dashboard, incidents, incident workspace, approvals, projects, project dialog, settings, command palette, logout to `/login`; **0 console errors**. |
-| `.\.venv\Scripts\python.exe -m alembic current` | **PASS** | `c7d8e9f0a1b2 (head)`. |
+| `.\.venv\Scripts\python.exe -m alembic current` | **PASS** | `d8e9f0a1b2c3 (head)`. |
 
 ### New checks added during the SaaS phases and Production Safety Sprint
 
@@ -63,6 +66,10 @@ The incident-centric demo path is stable: dashboard, incident list/preview/works
 - `tests.check_verification_security`
 - `tests.check_environment_routing`
 - `tests.check_remediation_reliability` (Task 7: surgical revert, state persistence, poller pagination/cursors, worker isolation, per-incident locks, platform kill switch)
+- `tests.check_llm_guardrails` (strict Pydantic V2 structured outputs, retry/backoff, correction prompts)
+- `tests.check_trace_context` and `tests.check_distributed_tracing` (W3C carriers, SQS/RQ propagation, pipeline spans)
+- `tests.check_repository_health_scanners` (multi-agent registry, AST/secret/security/dependency/test-gap scanners, deterministic fixers, snapshot/local git, LLM guardrails/redaction/evidence validation, notifications)
+- `tests.check_repository_health` (scan service persistence/dedupe/auto-resolve, secrets masking, Draft PR fixer + tests + dedupe, auto-fix gating, scheduler, API/RBAC/tenant scope/SARIF/feedback, GitHub webhook HMAC)
 
 The suite also retains all original checks (webhook, ingestion, rate limit, durable checkpoint, worker, code-fix kill switch, code-alert normalization, Lambda raw, UI API, and weeks 1–6).
 

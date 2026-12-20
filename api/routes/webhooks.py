@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from api.security import SIGNATURE_HEADER, verify_hmac_sha256
+from api.services.repository_health import handle_github_push_event
 from app.config import settings
 from ingestion.schema import AlertValidationError
 from ingestion.service import ingest_with_limits
@@ -77,3 +78,53 @@ async def receive_alert(request: Request) -> dict:
         "service": result.alert.service,
         "group_key": result.group_key,
     }
+
+
+@router.post("/github", status_code=202)
+async def receive_github_webhook(request: Request) -> dict:
+    body = await request.body()
+    secret = settings.health_webhook_secret
+    if not secret:
+        raise HTTPException(
+            status_code=503,
+            detail="github webhook secret is not configured",
+        )
+    signature = request.headers.get("X-Hub-Signature-256")
+    if not verify_hmac_sha256(secret, body, signature):
+        get_logger(stage="webhook").warning(
+            "rejected github webhook: invalid signature"
+        )
+        raise HTTPException(status_code=401, detail="invalid signature")
+
+    event = (request.headers.get("X-GitHub-Event") or "").strip().lower()
+    if event == "ping":
+        return {"status": "pong"}
+    if event != "push":
+        return {"status": "ignored", "event": event or "unknown"}
+    try:
+        payload = json.loads(body)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="invalid JSON body")
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="invalid JSON body")
+
+    with span("webhook.github_push", kind="internal") as active:
+        result = await run_in_threadpool(handle_github_push_event, payload)
+        repository = payload.get("repository")
+        full_name = (
+            str(repository.get("full_name") or "")
+            if isinstance(repository, dict)
+            else ""
+        )
+        set_span_attributes(
+            active,
+            {
+                "github.repository": full_name,
+                "github.ref": str(payload.get("ref") or ""),
+                "health.queued": int(result.get("queued", 0) or 0),
+            },
+        )
+    get_logger(stage="webhook", repository=full_name).info(
+        "github webhook processed"
+    )
+    return result

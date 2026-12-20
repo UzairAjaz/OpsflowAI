@@ -79,6 +79,24 @@ class Settings(BaseSettings):
     llm_retry_max_delay_seconds: float = Field(default=8.0, ge=0.0, le=120.0)
     llm_retry_backoff_multiplier: float = Field(default=2.0, ge=1.0, le=10.0)
 
+    # Proactive Repository Health Agent / multi-agent platform
+    health_agent_enabled: bool = Field(default=False)
+    health_queue_name: str = Field(default="health")
+    health_scheduler_poll_seconds: int = Field(default=60, ge=1)
+    health_scan_interval_minutes: int = Field(default=1440, ge=1)
+    health_max_files: int = Field(default=500, ge=1, le=5000)
+    health_max_file_bytes: int = Field(default=200_000, ge=1024)
+    health_max_prs_per_scan: int = Field(default=3, ge=0, le=20)
+    health_ci_timeout_seconds: int = Field(default=120, ge=0)
+    health_required_checks: str = Field(default="test,lint")
+    health_scan_lock_stale_seconds: int = Field(default=1800, ge=60)
+    health_llm_enabled: bool = Field(default=False)
+    health_llm_max_files: int = Field(default=12, ge=0, le=100)
+    health_llm_max_file_chars: int = Field(default=60_000, ge=1000)
+    health_llm_max_seconds: int = Field(default=300, ge=0)
+    health_webhook_secret: str = Field(default="")
+    health_notifications_enabled: bool = Field(default=False)
+
     # Phase 3: post-merge verification and local Gmail notifications
     manager_email: str = Field(default="uzairejaz987@gmail.com")
     smtp_email: str = Field(default="")

@@ -73,7 +73,17 @@ def _find_ruff(repo_root: Path) -> list[str] | None:
     else:
         target_python = repo_root / ".venv" / "bin" / "python"
     if target_python.is_file():
-        return [str(target_python), "-m", "ruff"]
+        try:
+            probe = subprocess.run(
+                [str(target_python), "-c", "import ruff"],
+                capture_output=True,
+                timeout=10,
+                shell=False,
+            )
+            if probe.returncode == 0:
+                return [str(target_python), "-m", "ruff"]
+        except Exception:
+            pass
     ruff = shutil.which("ruff")
     return [ruff] if ruff else None
 
@@ -127,7 +137,11 @@ def validate_patch(
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(context.content, encoding="utf-8")
         diff_file = workdir / "patch.diff"
-        diff_file.write_text(patch.unified_diff.rstrip() + "\n", encoding="utf-8")
+        diff_file.write_text(
+            patch.unified_diff.rstrip("\n") + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
 
         commands = [
             ["git", "init", "-q"],

@@ -30,6 +30,9 @@ RLS_TABLES = (
     "audit_logs",
     "execution_logs",
     "fix_outcomes",
+    "health_findings",
+    "health_llm_cache",
+    "health_scans",
     "incidents",
     "ingestion_cursors",
     "invitations",
@@ -146,7 +149,9 @@ def main() -> None:
             {"role": APP_ROLE},
         ).scalar_one()
         assert can_select is True and can_delete is True
-    print("catalog   -> non-owner role, 18 FORCE RLS tables, policies verified")
+    print(
+        f"catalog   -> non-owner role, {len(RLS_TABLES)} FORCE RLS tables, policies verified"
+    )
 
     # --- 2. Seed two isolated tenants ------------------------------------
     mapping_a_id = uuid.uuid4()

@@ -519,6 +519,22 @@ class RepositoryMapping(Base):
     code_fix_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
+    health_scan_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    health_auto_fix_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    health_excluded_paths: Mapped[str | None] = mapped_column(Text)
+    health_severity_threshold: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="low", server_default="low"
+    )
+    health_scan_interval_minutes: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1440, server_default="1440"
+    )
+    last_health_scan_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -834,4 +850,184 @@ class FixOutcome(Base):
     __table_args__ = (
         Index("ix_fix_outcomes_incident_id", "incident_id"),
         Index("ix_fix_outcomes_remediation_id", "remediation_id"),
+    )
+
+
+class HealthScan(Base):
+
+    __tablename__ = "health_scans"
+
+    scan_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("tenants.tenant_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    mapping_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("repository_mappings.mapping_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    trigger: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="manual", server_default="manual"
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="queued", server_default="queued"
+    )
+    requested_by: Mapped[str | None] = mapped_column(String(255))
+    requested_agents: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    use_llm: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    base_branch: Mapped[str] = mapped_column(
+        String(255), nullable=False, default="main", server_default="main"
+    )
+    base_commit_sha: Mapped[str | None] = mapped_column(String(40))
+    scanner_version: Mapped[str | None] = mapped_column(String(32))
+    model_name: Mapped[str | None] = mapped_column(String(128))
+    stats: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    error: Mapped[str | None] = mapped_column(Text)
+    processing_lock: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    processing_lock_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_health_scans_tenant_created_at", "tenant_id", "created_at"),
+        Index("ix_health_scans_mapping_status", "mapping_id", "status"),
+    )
+
+
+class HealthFinding(Base):
+
+    __tablename__ = "health_findings"
+
+    finding_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("tenants.tenant_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    mapping_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("repository_mappings.mapping_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    last_scan_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("health_scans.scan_id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    agent: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="repository_health",
+        server_default="repository_health",
+    )
+    rule_id: Mapped[str] = mapped_column(String(96), nullable=False)
+    category: Mapped[str] = mapped_column(String(32), nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), nullable=False, default="low")
+    confidence: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="open", server_default="open"
+    )
+    source: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="deterministic",
+        server_default="deterministic",
+    )
+    auto_fixable: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    file_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    line_start: Mapped[int | None] = mapped_column(Integer)
+    line_end: Mapped[int | None] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    suggested_fix: Mapped[str | None] = mapped_column(Text)
+    branch_name: Mapped[str | None] = mapped_column(String(255))
+    pr_number: Mapped[int | None] = mapped_column(Integer)
+    pr_url: Mapped[str | None] = mapped_column(String(512))
+    pr_state: Mapped[str | None] = mapped_column(String(32))
+    fix_commit_sha: Mapped[str | None] = mapped_column(String(40))
+    ci_status: Mapped[str | None] = mapped_column(String(32))
+    fix_status: Mapped[str | None] = mapped_column(String(32))
+    fix_error: Mapped[str | None] = mapped_column(Text)
+    decision_reason: Mapped[str | None] = mapped_column(Text)
+    feedback: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    first_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    ignored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "mapping_id", "fingerprint", name="uq_health_findings_mapping_fingerprint"
+        ),
+        Index("ix_health_findings_tenant_status", "tenant_id", "status"),
+        Index("ix_health_findings_mapping_severity", "mapping_id", "severity"),
+        Index("ix_health_findings_last_scan_id", "last_scan_id"),
+    )
+
+
+class HealthLLMCache(Base):
+
+    __tablename__ = "health_llm_cache"
+
+    cache_key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("tenants.tenant_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    mapping_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("repository_mappings.mapping_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    model: Mapped[str] = mapped_column(String(128), nullable=False)
+    prompt_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    file_blob_sha: Mapped[str] = mapped_column(String(64), nullable=False)
+    findings: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
     )

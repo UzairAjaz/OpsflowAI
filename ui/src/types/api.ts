@@ -72,6 +72,12 @@ export type Project = {
   enabled: boolean;
   code_fix_enabled: boolean;
   effective_code_fix_enabled: boolean;
+  health_scan_enabled?: boolean;
+  health_auto_fix_enabled?: boolean;
+  health_excluded_paths?: string | null;
+  health_severity_threshold?: string;
+  health_scan_interval_minutes?: number;
+  last_health_scan_at?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -92,6 +98,11 @@ export type ProjectCreate = {
   log_group?: string | null;
   enabled: boolean;
   code_fix_enabled: boolean;
+  health_scan_enabled?: boolean;
+  health_auto_fix_enabled?: boolean;
+  health_excluded_paths?: string | null;
+  health_severity_threshold?: "low" | "medium" | "high" | "critical";
+  health_scan_interval_minutes?: number;
 };
 
 export type ProjectUpdate = {
@@ -108,6 +119,11 @@ export type ProjectUpdate = {
   log_group?: string | null;
   enabled?: boolean;
   code_fix_enabled?: boolean;
+  health_scan_enabled?: boolean;
+  health_auto_fix_enabled?: boolean;
+  health_excluded_paths?: string | null;
+  health_severity_threshold?: "low" | "medium" | "high" | "critical";
+  health_scan_interval_minutes?: number;
 };
 
 export type ProjectKillSwitch = {
@@ -413,3 +429,144 @@ export type AwsCredentialSummary = {
   last_validated_at: string | null;
   updated_at: string | null;
 };
+
+export type HealthAgent = {
+  name: string;
+  description: string;
+  version: string;
+  supports_llm: boolean;
+  categories: string[];
+};
+
+export type HealthScan = {
+  scan_id: string;
+  tenant_id: string;
+  mapping_id: string;
+  trigger: string;
+  status: string;
+  requested_by: string | null;
+  requested_agents: string[];
+  use_llm: boolean;
+  base_branch: string;
+  base_commit_sha: string | null;
+  scanner_version: string | null;
+  model_name: string | null;
+  stats: Record<string, unknown>;
+  error: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string;
+};
+
+export type HealthFinding = {
+  finding_id: string;
+  tenant_id: string;
+  mapping_id: string;
+  last_scan_id: string | null;
+  fingerprint: string;
+  agent: string;
+  rule_id: string;
+  category: string;
+  severity: "low" | "medium" | "high" | "critical";
+  confidence: number;
+  status: "open" | "pr_opened" | "ignored" | "resolved";
+  source: string;
+  auto_fixable: boolean;
+  file_path: string;
+  line_start: number | null;
+  line_end: number | null;
+  title: string;
+  explanation: string;
+  evidence: Record<string, unknown>;
+  suggested_fix: string | null;
+  branch_name: string | null;
+  pr_number: number | null;
+  pr_url: string | null;
+  pr_state: string | null;
+  fix_commit_sha: string | null;
+  ci_status: string | null;
+  fix_status: string | null;
+  fix_error: string | null;
+  decision_reason: string | null;
+  feedback: Record<string, unknown>;
+  first_seen_at: string;
+  last_seen_at: string;
+  ignored_at: string | null;
+  resolved_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type HealthFindingListResponse = {
+  items: HealthFinding[];
+  total: number;
+};
+
+export type HealthScanDetail = HealthScan & {
+  findings: HealthFinding[];
+};
+
+export type HealthStatus = {
+  environment_enabled: boolean;
+  global_enabled: boolean;
+  global_effective: boolean;
+  platform_kill_switch_active: boolean;
+  analysis_only: boolean;
+  project_enabled: boolean | null;
+  project_scan_enabled: boolean | null;
+  project_auto_fix_enabled: boolean | null;
+  enabled: boolean;
+  llm_enabled: boolean;
+};
+
+export type ProjectHealthSummary = {
+  mapping_id: string;
+  tenant_id: string;
+  service: string;
+  repo_full_name: string;
+  health_scan_enabled: boolean;
+  health_auto_fix_enabled: boolean;
+  effective_enabled: boolean;
+  severity_threshold: string;
+  last_health_scan_at: string | null;
+  open_findings: number;
+  critical_findings: number;
+  high_findings: number;
+  draft_prs: number;
+  last_scan_status: string | null;
+  last_scan_at: string | null;
+};
+
+export type HealthSummary = {
+  enabled: boolean;
+  llm_enabled: boolean;
+  total_projects: number;
+  projects_with_findings: number;
+  open_findings: number;
+  auto_fixable_findings: number;
+  draft_prs_open: number;
+  findings_by_severity: Record<string, number>;
+  findings_by_status: Record<string, number>;
+  findings_by_category: Record<string, number>;
+  findings_by_agent: Record<string, number>;
+  last_scan_at: string | null;
+  projects: ProjectHealthSummary[];
+};
+
+export type HealthFixResponse = {
+  status: string;
+  finding_id: string;
+  pr_number?: number | null;
+  pr_url?: string | null;
+  branch?: string | null;
+  commit_sha?: string | null;
+  ci?: Record<string, unknown> | null;
+  error?: string | null;
+  reason?: string | null;
+  errors?: string[] | null;
+};
+
+export type HealthFindingFeedbackDecision =
+  | "accepted"
+  | "rejected"
+  | "false_positive";

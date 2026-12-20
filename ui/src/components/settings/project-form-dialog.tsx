@@ -1,4 +1,4 @@
-import { GitBranch, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { Activity, GitBranch, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -51,6 +51,11 @@ type ProjectFormValues = {
   local_repo_root: string;
   enabled: boolean;
   code_fix_enabled: boolean;
+  health_scan_enabled: boolean;
+  health_auto_fix_enabled: boolean;
+  health_excluded_paths: string;
+  health_severity_threshold: "low" | "medium" | "high" | "critical";
+  health_scan_interval_minutes: string;
 };
 
 function newRouteKey(): string {
@@ -81,6 +86,11 @@ function emptyValues(): ProjectFormValues {
     local_repo_root: "",
     enabled: true,
     code_fix_enabled: true,
+    health_scan_enabled: false,
+    health_auto_fix_enabled: false,
+    health_excluded_paths: "",
+    health_severity_threshold: "low",
+    health_scan_interval_minutes: "1440",
   };
 }
 
@@ -105,6 +115,19 @@ function valuesFromProject(project: Project): ProjectFormValues {
     local_repo_root: project.local_repo_root ?? "",
     enabled: project.enabled,
     code_fix_enabled: project.code_fix_enabled,
+    health_scan_enabled: project.health_scan_enabled ?? false,
+    health_auto_fix_enabled: project.health_auto_fix_enabled ?? false,
+    health_excluded_paths: project.health_excluded_paths ?? "",
+    health_severity_threshold:
+      (project.health_severity_threshold as
+        | "low"
+        | "medium"
+        | "high"
+        | "critical"
+        | undefined) ?? "low",
+    health_scan_interval_minutes: String(
+      project.health_scan_interval_minutes ?? 1440,
+    ),
   };
 }
 
@@ -256,6 +279,19 @@ export function ProjectFormDialog({
       return;
     }
 
+    const healthInterval = Number(values.health_scan_interval_minutes);
+    if (!Number.isFinite(healthInterval) || healthInterval < 1) {
+      notifyError("Health scan interval must be at least 1 minute.");
+      return;
+    }
+    const healthFields = {
+      health_scan_enabled: values.health_scan_enabled,
+      health_auto_fix_enabled: values.health_auto_fix_enabled,
+      health_excluded_paths: values.health_excluded_paths.trim() || null,
+      health_severity_threshold: values.health_severity_threshold,
+      health_scan_interval_minutes: Math.round(healthInterval),
+    };
+
     try {
       if (project) {
         const body: ProjectUpdate = {
@@ -268,6 +304,7 @@ export function ProjectFormDialog({
           local_repo_root: values.local_repo_root.trim() || null,
           enabled: values.enabled,
           code_fix_enabled: values.code_fix_enabled,
+          ...healthFields,
         };
         await updateProject.mutateAsync({ id: project.mapping_id, body });
         notifySuccess("Project profile updated.");
@@ -283,6 +320,7 @@ export function ProjectFormDialog({
           local_repo_root: values.local_repo_root.trim() || null,
           enabled: values.enabled,
           code_fix_enabled: values.code_fix_enabled,
+          ...healthFields,
         };
         await createProject.mutateAsync(body);
         notifySuccess("Project profile created.");
@@ -424,6 +462,114 @@ export function ProjectFormDialog({
               <p className="text-[11px] text-muted-foreground">
                 Required for local code-fix execution and test runs.
               </p>
+            </div>
+          </div>
+
+          <div className="space-y-3 rounded-lg border bg-muted/10 p-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Activity className="h-4 w-4 text-muted-foreground" />
+                <Label className="text-sm">Repository Health Agent</Label>
+              </div>
+              <p className="max-w-2xl text-[11px] leading-5 text-muted-foreground">
+                Proactively scan this repository for secrets, bugs, security
+                risks, dependency drift, and test gaps. Auto-fix Draft PRs are
+                off unless explicitly enabled and require project tests.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex items-center justify-between gap-4 rounded-md border bg-card p-3">
+                <div>
+                  <Label>Scheduled &amp; webhook scans</Label>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    Run health scans on the configured interval and on push
+                    webhooks.
+                  </p>
+                </div>
+                <Switch
+                  checked={values.health_scan_enabled}
+                  onCheckedChange={(checked) =>
+                    setValue("health_scan_enabled", checked)
+                  }
+                />
+              </div>
+              <div className="flex items-center justify-between gap-4 rounded-md border bg-card p-3">
+                <div>
+                  <Label>Auto-fix Draft PRs</Label>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    Open Draft PRs for allowlisted deterministic fixes after
+                    scans (bounded per scan).
+                  </p>
+                </div>
+                <Switch
+                  checked={values.health_auto_fix_enabled}
+                  onCheckedChange={(checked) =>
+                    setValue("health_auto_fix_enabled", checked)
+                  }
+                />
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="project-health-excluded">
+                  Excluded paths{" "}
+                  <span className="font-normal text-muted-foreground">
+                    (optional)
+                  </span>
+                </Label>
+                <Input
+                  id="project-health-excluded"
+                  value={values.health_excluded_paths}
+                  onChange={(event) =>
+                    setValue("health_excluded_paths", event.target.value)
+                  }
+                  placeholder="vendor/, tests/fixtures/, *.generated.py"
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Comma or newline separated globs/prefixes skipped by health
+                  scans.
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="project-health-threshold">
+                  Minimum severity to store
+                </Label>
+                <Select
+                  id="project-health-threshold"
+                  value={values.health_severity_threshold}
+                  onChange={(event) =>
+                    setValue(
+                      "health_severity_threshold",
+                      event.target.value as
+                        | "low"
+                        | "medium"
+                        | "high"
+                        | "critical",
+                    )
+                  }
+                >
+                  <option value="low">Low and above</option>
+                  <option value="medium">Medium and above</option>
+                  <option value="high">High and above</option>
+                  <option value="critical">Critical only</option>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="project-health-interval">
+                  Scan interval (minutes)
+                </Label>
+                <Input
+                  id="project-health-interval"
+                  type="number"
+                  min={1}
+                  max={43200}
+                  value={values.health_scan_interval_minutes}
+                  onChange={(event) =>
+                    setValue("health_scan_interval_minutes", event.target.value)
+                  }
+                  autoComplete="off"
+                />
+              </div>
             </div>
           </div>
 

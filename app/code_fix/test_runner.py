@@ -182,7 +182,11 @@ def run_project_tests(
     temp_dir = Path(tempfile.mkdtemp(prefix="opsflow-tests-")).resolve()
     worktree = (temp_dir / "repo").resolve()
     patch_file = temp_dir / "patch.diff"
-    patch_file.write_text(patch_diff.rstrip() + "\n", encoding="utf-8")
+    patch_file.write_text(
+        patch_diff.rstrip("\n") + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
 
     try:
         check = _run_git(
