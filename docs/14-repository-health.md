@@ -1,5 +1,8 @@
 # 14 — Repository Health Agent
 
+> **How to use it:** see the step-by-step [Repository Health User Guide](./15-repository-health-user-guide.md).  
+> **QA evidence:** see the [Repository Health QA Report](../REPOSITORY_HEALTH_QA_REPORT.md).
+
 OpsFlow's proactive **Repository Health Agent** scans connected GitHub repositories before production errors happen. It combines deterministic static scanners with bounded, optional Ollama review, stores deduplicated findings per project, and can open Draft PRs for allowlisted deterministic fixes for human review.
 
 ## Multi-agent platform

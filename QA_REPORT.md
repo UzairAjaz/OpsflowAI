@@ -12,7 +12,9 @@
 
 **Overall status: READY FOR THE CORE DEMO.**
 
-- Backend native suite: **52/52 passed** (includes LLM guardrails, distributed tracing, and Repository Health Agent scanner/integration suites)
+- Backend native suite: **53/53 passed** (includes LLM guardrails, distributed tracing, and Repository Health Agent scanner/integration/QA security suites)
+- Dedicated Repository Health QA report: [`REPOSITORY_HEALTH_QA_REPORT.md`](./REPOSITORY_HEALTH_QA_REPORT.md)
+- Repository Health user guide: [`docs/15-repository-health-user-guide.md`](./docs/15-repository-health-user-guide.md)
 - UI typecheck: **PASS**
 - UI production build: **PASS**
 - Playwright smoke (`npm run smoke`): **PASS** (last verified before health page addition), **0 console errors**, logout returns to `/login`
@@ -44,7 +46,7 @@ The incident-centric demo path is stable: dashboard, incident list/preview/works
 
 | Command | Result | Evidence |
 |---|---|---|
-| `.\.venv\Scripts\python.exe -m tests.run_all` | **PASS - 52/52** | Run with `AWS_ENDPOINT_URL=http://127.0.0.1:9`, fake AWS credentials, and `AWS_EC2_METADATA_DISABLED=true`. |
+| `.\.venv\Scripts\python.exe -m tests.run_all` | **PASS - 53/53** | Run with `AWS_ENDPOINT_URL=http://127.0.0.1:9`, fake AWS credentials, and `AWS_EC2_METADATA_DISABLED=true`. |
 | `npm run typecheck` | **PASS** | `tsc --noEmit --pretty false` exited 0. |
 | `npm run build` | **PASS** | Vite production build completed successfully (includes `repository-health-page` chunk). |
 | `npm run smoke` | **PASS** | Existing Retriva owner login; dashboard, incidents, incident workspace, approvals, projects, project dialog, settings, command palette, logout to `/login`; **0 console errors**. |
@@ -69,7 +71,8 @@ The incident-centric demo path is stable: dashboard, incident list/preview/works
 - `tests.check_llm_guardrails` (strict Pydantic V2 structured outputs, retry/backoff, correction prompts)
 - `tests.check_trace_context` and `tests.check_distributed_tracing` (W3C carriers, SQS/RQ propagation, pipeline spans)
 - `tests.check_repository_health_scanners` (multi-agent registry, AST/secret/security/dependency/test-gap scanners, deterministic fixers, snapshot/local git, LLM guardrails/redaction/evidence validation, notifications)
-- `tests.check_repository_health` (scan service persistence/dedupe/auto-resolve, secrets masking, Draft PR fixer + tests + dedupe, auto-fix gating, scheduler, API/RBAC/tenant scope/SARIF/feedback, GitHub webhook HMAC)
+- `tests.check_repository_health` (scan service persistence/dedupe/auto-resolve, secrets masking, Draft PR fixer + tests + dedupe, auto-fix gating, CI-failure close, scheduler, API/RBAC/tenant scope/SARIF/feedback, GitHub webhook HMAC)
+- `tests.check_repository_health_qa` (RLS on health tables as app role, RBAC role matrix, cross-tenant access, kill switches, webhook edge cases, scan locking/stale recovery, LLM cache reuse, fixer prerequisites fail-closed)
 
 The suite also retains all original checks (webhook, ingestion, rate limit, durable checkpoint, worker, code-fix kill switch, code-alert normalization, Lambda raw, UI API, and weeks 1–6).
 

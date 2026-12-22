@@ -530,6 +530,65 @@ def check_service_scan_and_fixer() -> None:
                 assert extra.pr_number is not None
             print("auto-fix  -> bounded Draft PR created when project opts in")
 
+            # CI failure path closes the Draft PR and records the failure.
+            ci_fail_sha = _commit(
+                root,
+                {"app/extra2.py": "import math\nprint('hi')\n"},
+                "add second unused import file",
+            )
+            fake.branch_sha = ci_fail_sha
+            fake.checks_status = "failed"
+            with SessionLocal() as session:
+                mapping = session.get(RepositoryMapping, mapping_id)
+                scan5 = create_health_scan(
+                    session,
+                    mapping,
+                    trigger="manual",
+                    requested_by="test-admin",
+                    requested_agents=["repository_health"],
+                    use_llm=False,
+                )
+                scan5_id = scan5.scan_id
+            result5 = run_health_scan(
+                scan5_id,
+                tenant_id=tenant_id,
+                client_factory=lambda _mapping: fake,
+            )
+            assert result5["status"] == "completed", result5
+            failed_fixes = [
+                item for item in result5["auto_fix"] if item.get("status") == "ci_failed"
+            ]
+            assert failed_fixes, result5["auto_fix"]
+            with SessionLocal() as session:
+                extra2 = (
+                    session.execute(
+                        select(HealthFinding).where(
+                            HealthFinding.mapping_id == mapping_id,
+                            HealthFinding.file_path == "app/extra2.py",
+                            HealthFinding.rule_id == "unused_import",
+                        )
+                    )
+                    .scalars()
+                    .first()
+                )
+                assert extra2 is not None
+                assert extra2.status == "pr_opened"
+                assert extra2.ci_status == "failed"
+                assert extra2.fix_status == "ci_failed"
+                assert extra2.pr_state == "closed"
+                assert extra2.pr_number in fake.closed_prs
+                audit_actions = {
+                    row.action
+                    for row in session.execute(
+                        select(AuditLog).where(AuditLog.tenant_id == tenant_id)
+                    )
+                    .scalars()
+                    .all()
+                }
+                assert "health.pr_closed_ci_failed" in audit_actions
+            fake.checks_status = "passed"
+            print("ci-fail   -> failed CI closes Draft PR and records ci_failed")
+
             with patch(
                 "app.agents.health.worker._enabled_mapping_refs",
                 return_value=[(tenant_id, mapping_id)],
