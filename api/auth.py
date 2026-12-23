@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
+from api.services.avatar_storage import resolve_avatar_url
 from app.config import settings
 from db.models import Incident, Membership, Tenant, User
 from db.session import SessionLocal
@@ -164,7 +165,9 @@ def _principal_from_authorization(authorization: str) -> Principal:
                     role="admin",
                     email=user.email,
                     display_name=user.display_name,
-                    avatar_url=user.avatar_url,
+                    avatar_url=resolve_avatar_url(
+                        user.avatar_url, user.avatar_storage_key
+                    ),
                     is_platform_admin=True,
                 )
             )
@@ -194,7 +197,9 @@ def _principal_from_authorization(authorization: str) -> Principal:
                 role=_normalize_membership_role(membership.role),
                 email=user.email,
                 display_name=user.display_name,
-                avatar_url=user.avatar_url,
+                avatar_url=resolve_avatar_url(
+                    user.avatar_url, user.avatar_storage_key
+                ),
                 is_platform_admin=bool(user.is_platform_admin),
             )
         )

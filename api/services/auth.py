@@ -18,8 +18,10 @@ from api.auth import (
     Role,
     create_access_token,
 )
+from api.services.avatar_storage import resolve_avatar_url
 from app.config import settings
 from db.models import (
+    AuditLog,
     EmailVerificationToken,
     Invitation,
     Membership,
@@ -179,7 +181,7 @@ def _principal(
         role=role,
         email=user.email,
         display_name=user.display_name,
-        avatar_url=user.avatar_url,
+        avatar_url=resolve_avatar_url(user.avatar_url, user.avatar_storage_key),
         is_platform_admin=bool(user.is_platform_admin),
         memberships=_memberships_for(session, user.user_id),
     )
@@ -199,7 +201,7 @@ def _issue_access(
         user_id=user.user_id,
         email=user.email,
         display_name=user.display_name,
-        avatar_url=user.avatar_url,
+        avatar_url=resolve_avatar_url(user.avatar_url, user.avatar_storage_key),
         is_platform_admin=bool(user.is_platform_admin),
         session_id=str(membership.membership_id),
         token_version=int(user.token_version or 0),
@@ -539,6 +541,84 @@ def switch_tenant(
     return updated, access, raw_refresh, expires_at
 
 
+def change_password(
+    session: Session,
+    *,
+    principal: Principal,
+    current_password: str,
+    new_password: str,
+    user_agent: str | None = None,
+    ip: str | None = None,
+) -> tuple[Principal, str, str, datetime]:
+    if principal.user_id is None:
+        raise AuthError("This session cannot change password.", 403)
+    user = session.get(User, principal.user_id)
+    if user is None or not user.is_active:
+        raise AuthError("Account is inactive.", 403)
+    if not verify_password(current_password, user.password_hash):
+        raise AuthError("Current password is incorrect.", 400)
+    validate_password(new_password)
+    if verify_password(new_password, user.password_hash):
+        raise AuthError(
+            "New password must be different from your current password.",
+            422,
+        )
+    now = datetime.now(timezone.utc)
+    user.password_hash = hash_password(new_password)
+    user.failed_login_count = 0
+    user.locked_until = None
+    _increment_token_version(user)
+    session.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.user_id == user.user_id,
+            RefreshToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=now)
+    )
+    tenant_id = principal.tenant_id if principal.tenant_id != "*" else user.tenant_id
+    membership = session.execute(
+        select(Membership).where(
+            Membership.user_id == user.user_id,
+            Membership.tenant_id == tenant_id,
+            Membership.status == "active",
+        )
+    ).scalar_one_or_none()
+    if membership is None:
+        raise AuthError("Workspace access is no longer available.", 403)
+    role = normalize_role(membership.role)
+    raw_refresh, expires_at = _issue_refresh_token(
+        session,
+        user_id=user.user_id,
+        tenant_id=tenant_id,
+        user_agent=user_agent,
+        ip=ip,
+    )
+    access = _issue_access(
+        user=user,
+        tenant_id=tenant_id,
+        role=role,
+        membership=membership,
+    )
+    updated = _principal(
+        session,
+        user=user,
+        tenant_id=tenant_id,
+        role=role,
+    )
+    if session.get(Tenant, tenant_id) is not None:
+        session.add(
+            AuditLog(
+                tenant_id=tenant_id,
+                action="profile.password_changed",
+                actor=user.email,
+                details={"user_id": str(user.user_id)},
+            )
+        )
+    session.commit()
+    return updated, access, raw_refresh, expires_at
+
+
 def load_principal(session: Session, user_id: uuid.UUID) -> Principal | None:
     user = session.get(User, user_id)
     if user is None or not user.is_active:
@@ -557,7 +637,7 @@ def load_principal(session: Session, user_id: uuid.UUID) -> Principal | None:
         role=preferred.role,
         email=user.email,
         display_name=user.display_name,
-        avatar_url=user.avatar_url,
+        avatar_url=resolve_avatar_url(user.avatar_url, user.avatar_storage_key),
         is_platform_admin=bool(user.is_platform_admin),
         memberships=memberships,
     )
@@ -1069,6 +1149,7 @@ def clear_refresh_cookie(response: Any) -> None:
 __all__ = [
     "AuthError",
     "accept_invitation",
+    "change_password",
     "check_login_rate_limit",
     "clear_refresh_cookie",
     "create_email_verification",

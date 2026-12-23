@@ -15,7 +15,9 @@ from api.schemas.auth import (
     SwitchTenantRequest,
     VerifyEmailRequest,
 )
+from api.schemas.profile import VerifyEmailChangeRequest
 from api.services import auth as auth_service
+from api.services.profile import verify_email_change
 from app.config import settings
 from db.models import User
 from db.session import SessionLocal
@@ -202,6 +204,18 @@ def verify_email(body: VerifyEmailRequest) -> AuthMessageResponse:
     except auth_service.AuthError as error:
         _raise_auth_error(error)
     return AuthMessageResponse(status="ok", detail="Email verified.")
+
+
+@router.post("/verify-email-change", response_model=AuthMessageResponse)
+def verify_email_change_endpoint(
+    body: VerifyEmailChangeRequest,
+) -> AuthMessageResponse:
+    with SessionLocal() as session:
+        new_email = verify_email_change(session, raw_token=body.token)
+    return AuthMessageResponse(
+        status="ok",
+        detail=f"Email updated to {new_email}. Sign in with your new email.",
+    )
 
 
 @router.post("/resend-verification", response_model=AuthMessageResponse)

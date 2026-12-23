@@ -94,6 +94,12 @@ export const api = {
     request<T>(path, { method: "PUT", body: JSON.stringify(body) }),
   patch: <T>(path: string, body: unknown) =>
     request<T>(path, { method: "PATCH", body: JSON.stringify(body) }),
+  postBlob: <T>(path: string, blob: Blob) =>
+    request<T>(path, {
+      method: "POST",
+      body: blob,
+      headers: { "Content-Type": blob.type || "application/octet-stream" },
+    }),
   delete: <T>(path: string, body?: unknown) =>
     request<T>(path, {
       method: "DELETE",

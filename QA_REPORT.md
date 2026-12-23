@@ -12,12 +12,12 @@
 
 **Overall status: READY FOR THE CORE DEMO.**
 
-- Backend native suite: **55/55 passed** (includes LLM guardrails, distributed tracing, Repository Health Agent suites, Institutional Memory suite, and Profile Settings suite)
+- Backend native suite: **56/56 passed** (includes LLM guardrails, distributed tracing, Repository Health Agent suites, Institutional Memory suite, Profile Settings Phase 1 + Phase 2 suites)
 - Dedicated Repository Health QA report: [`REPOSITORY_HEALTH_QA_REPORT.md`](./REPOSITORY_HEALTH_QA_REPORT.md)
 - Repository Health user guide: [`docs/15-repository-health-user-guide.md`](./docs/15-repository-health-user-guide.md)
 - Institutional Memory guide: [`docs/16-institutional-memory.md`](./docs/16-institutional-memory.md)
 - Profile Settings guide: [`docs/17-profile-settings.md`](./docs/17-profile-settings.md)
-- Alembic head: `f0a1b2c3d4e5` (`users.avatar_url`; previous head `e9f0a1b2c3d4`)
+- Alembic head: `a1b2c3d4e5f6` (profile Phase 2: avatar storage key + pending email; previous head `f0a1b2c3d4e5`)
 - UI typecheck: **PASS**
 - UI production build: **PASS**
 - Playwright smoke (`npm run smoke`): **PASS** (last verified before health page addition), **0 console errors**, logout returns to `/login`
@@ -49,7 +49,7 @@ The incident-centric demo path is stable: dashboard, incident list/preview/works
 
 | Command | Result | Evidence |
 |---|---|---|
-| `.\.venv\Scripts\python.exe -m tests.run_all` | **PASS - 55/55** | Run with `AWS_ENDPOINT_URL=http://127.0.0.1:9`, fake AWS credentials, and `AWS_EC2_METADATA_DISABLED=true`. |
+| `.\.venv\Scripts\python.exe -m tests.run_all` | **PASS - 56/56** | Run with `AWS_ENDPOINT_URL=http://127.0.0.1:9`, fake AWS credentials, and `AWS_EC2_METADATA_DISABLED=true`. |
 | `npm run typecheck` | **PASS** | `tsc --noEmit --pretty false` exited 0. |
 | `npm run build` | **PASS** | Vite production build completed successfully (includes `repository-health-page` chunk). |
 | `npm run smoke` | **PASS** | Existing Retriva owner login; dashboard, incidents, incident workspace, approvals, projects, project dialog, settings, command palette, logout to `/login`; **0 console errors**. |
@@ -78,6 +78,7 @@ The incident-centric demo path is stable: dashboard, incident list/preview/works
 - `tests.check_repository_health_qa` (RLS on health tables as app role, RBAC role matrix, cross-tenant access, kill switches, webhook edge cases, scan locking/stale recovery, LLM cache reuse, fixer prerequisites fail-closed)
 - `tests.check_institutional_memory` (memory ingestion/redaction/idempotency/scoring/backfill, RLS on memory tables, retrieval ranking + shadow/injection + citations, prompt-injection guardrails and health cache keys, postmortem LLM + deterministic fallback, hooks/RQ job, memory API/RBAC/tenant isolation)
 - `tests.check_profile_settings` (name/avatar validation + forbidden fields, GET/PATCH profile, audit/token continuity, RBAC/IDOR/tenant isolation, dev/API-key auth handling, rate limiting, RLS on `users.avatar_url`)
+- `tests.check_profile_phase2` (avatar upload validation/resize/EXIF/signed URLs/storage cleanup, email change with verification/revocation/replay/cancel/conflict guards, authenticated password change with session rotation, RLS on new profile columns)
 
 The suite also retains all original checks (webhook, ingestion, rate limit, durable checkpoint, worker, code-fix kill switch, code-alert normalization, Lambda raw, UI API, and weeks 1–6).
 

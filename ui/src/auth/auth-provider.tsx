@@ -14,6 +14,7 @@ import { api } from "@/lib/api";
 import { AUTH_EXPIRED_EVENT } from "@/lib/auth-store";
 import {
   acceptInvitationRequest,
+  changePasswordRequest,
   loginRequest,
   logoutRequest,
   refreshSession,
@@ -48,6 +49,10 @@ type AuthContextValue = {
   switchWorkspace: (tenantId: string) => Promise<AuthResponse>;
   createWorkspace: (input: WorkspaceCreateInput) => Promise<AuthResponse>;
   updatePrincipal: (updates: Partial<Principal>) => void;
+  changePassword: (
+    currentPassword: string,
+    newPassword: string,
+  ) => Promise<AuthResponse>;
   logout: () => Promise<void>;
 };
 
@@ -184,6 +189,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [queryClient],
   );
 
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      const response = await changePasswordRequest(currentPassword, newPassword);
+      setPrincipal(response.principal);
+      queryClient.setQueryData(principalKey, response.principal);
+      return response;
+    },
+    [queryClient],
+  );
+
   const logout = useCallback(async () => {
     await logoutRequest();
     setIsAuthenticated(false);
@@ -202,6 +217,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       switchWorkspace,
       createWorkspace,
       updatePrincipal,
+      changePassword,
       logout,
     }),
     [
@@ -214,6 +230,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       switchWorkspace,
       createWorkspace,
       updatePrincipal,
+      changePassword,
       logout,
     ],
   );

@@ -258,6 +258,20 @@ export function auditSummary(
         : "";
       return `Updated profile${fields ? ` — ${fields}` : ""}`;
     }
+    case "profile.avatar_uploaded":
+      return "Uploaded a profile photo";
+    case "profile.avatar_removed":
+      return "Removed profile photo";
+    case "profile.email_change_requested":
+      return `Requested email change${
+        text(d.new_email) ? ` to ${text(d.new_email)}` : ""
+      }`;
+    case "profile.email_change_cancelled":
+      return "Cancelled pending email change";
+    case "profile.email_changed":
+      return "Verified and changed account email";
+    case "profile.password_changed":
+      return "Changed account password";
     case "settings.memory_switch_updated":
       return `${d.enabled ? "Enabled" : "Paused"} institutional memory${
         reason ? ` — ${truncate(reason, 100)}` : ""

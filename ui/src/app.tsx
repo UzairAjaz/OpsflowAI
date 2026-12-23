@@ -10,6 +10,7 @@ import { LoginPage } from "@/pages/login-page";
 import { ResetPasswordPage } from "@/pages/reset-password-page";
 import { SetupCompletePage } from "@/pages/setup-complete-page";
 import { SignupPage } from "@/pages/signup-page";
+import { VerifyEmailChangePage } from "@/pages/verify-email-change-page";
 import { VerifyEmailPage } from "@/pages/verify-email-page";
 import { WelcomePage } from "@/pages/welcome-page";
 
@@ -76,6 +77,7 @@ export function App() {
       <Routes>
         <Route path="/accept-invite" element={<AcceptInvitePage />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/verify-email-change" element={<VerifyEmailChangePage />} />
 
         <Route element={<PublicOnly />}>
           <Route path="/login" element={<LoginPage />} />

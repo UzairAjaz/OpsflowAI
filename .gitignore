@@ -41,3 +41,6 @@ ui/node_modules/
 ui/dist/
 ui/.env.local
 ui/.tmp/
+
+# Local avatar uploads
+uploads/

@@ -25,9 +25,10 @@ async function authRequest<T>(
     const token = getAccessToken();
     if (token) headers.Authorization = `Bearer ${token}`;
   }
+  const url = path.startsWith("/api/") ? `${API_BASE_URL}${path}` : `${AUTH_BASE}${path}`;
   let response: Response;
   try {
-    response = await fetch(`${AUTH_BASE}${path}`, {
+    response = await fetch(url, {
       method,
       credentials: "include",
       headers,
@@ -145,6 +146,25 @@ export async function verifyEmailRequest(
   token: string,
 ): Promise<{ status: string; detail: string; action_url: string | null }> {
   return authRequest("/verify-email", { token });
+}
+
+export async function verifyEmailChangeRequest(
+  token: string,
+): Promise<{ status: string; detail: string; action_url: string | null }> {
+  return authRequest("/verify-email-change", { token });
+}
+
+export async function changePasswordRequest(
+  currentPassword: string,
+  newPassword: string,
+): Promise<AuthResponse> {
+  const response = await authRequest<AuthResponse>(
+    "/api/v1/users/me/password",
+    { current_password: currentPassword, new_password: newPassword },
+    "POST",
+    true,
+  );
+  return acceptAuthSession(response);
 }
 
 export async function switchTenantRequest(

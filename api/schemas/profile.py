@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -20,6 +20,9 @@ class UserProfileRead(BaseModel):
     email: EmailStr
     display_name: str | None = None
     avatar_url: str | None = None
+    avatar_source: Literal["url", "upload", "initials"] = "initials"
+    pending_email: EmailStr | None = None
+    pending_email_requested_at: datetime | None = None
     role: Role
     is_platform_admin: bool = False
     memberships: list[MembershipSummary] = Field(default_factory=list)
@@ -78,4 +81,38 @@ class UserProfileUpdate(BaseModel):
         return self
 
 
-__all__ = ["UserProfileRead", "UserProfileUpdate"]
+class EmailChangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    new_email: EmailStr
+    current_password: str = Field(min_length=1, max_length=128)
+
+
+class EmailChangeResponse(BaseModel):
+    status: str = "verification_sent"
+    detail: str = ""
+    pending_email: str
+    action_url: str | None = None
+
+
+class PasswordChangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class VerifyEmailChangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(min_length=8, max_length=2048)
+
+
+__all__ = [
+    "EmailChangeRequest",
+    "EmailChangeResponse",
+    "PasswordChangeRequest",
+    "UserProfileRead",
+    "UserProfileUpdate",
+    "VerifyEmailChangeRequest",
+]

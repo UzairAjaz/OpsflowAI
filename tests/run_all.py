@@ -34,6 +34,7 @@ TESTS = [
     "tests.check_repository_health_qa",
     "tests.check_institutional_memory",
     "tests.check_profile_settings",
+    "tests.check_profile_phase2",
     "tests.check_ratelimit",
     "tests.check_durable_checkpoint",
     "tests.check_worker",

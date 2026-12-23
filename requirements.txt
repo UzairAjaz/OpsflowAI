@@ -26,6 +26,7 @@ uvicorn>=0.30
 loguru>=0.7
 PyJWT[crypto]>=2.8
 cryptography>=42
+Pillow>=10
 
 # Phase 2: cache and rate limiting
 redis>=5

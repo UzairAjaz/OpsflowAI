@@ -170,10 +170,20 @@ export type UserProfile = {
   email: string;
   display_name: string | null;
   avatar_url: string | null;
+  avatar_source: "url" | "upload" | "initials";
+  pending_email: string | null;
+  pending_email_requested_at: string | null;
   role: TeamRole;
   is_platform_admin: boolean;
   memberships: MembershipSummary[];
   created_at: string | null;
+};
+
+export type EmailChangeResponse = {
+  status: string;
+  detail: string;
+  pending_email: string;
+  action_url: string | null;
 };
 
 export type UserProfileUpdate = {

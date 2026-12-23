@@ -88,6 +88,11 @@ class User(Base):
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(128))
     avatar_url: Mapped[str | None] = mapped_column(String(512))
+    avatar_storage_key: Mapped[str | None] = mapped_column(String(255))
+    pending_email: Mapped[str | None] = mapped_column(String(255))
+    pending_email_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
     # Kept for backward compatibility. Membership.role is authoritative.
     role: Mapped[str] = mapped_column(
         String(32), nullable=False, default="admin", server_default="admin"
