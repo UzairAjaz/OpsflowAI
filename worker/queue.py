@@ -22,6 +22,10 @@ def get_queue() -> Queue:
 def get_health_queue() -> Queue:
     return Queue(settings.health_queue_name, connection=get_connection())
 
+
+def get_memory_queue() -> Queue:
+    return Queue(settings.memory_queue_name, connection=get_connection())
+
 def enqueue_incident(
     alert_signature: str, payload: dict, tenant_id: str | None = None
 ):
@@ -65,6 +69,27 @@ def enqueue_health_scan(scan_id: str, tenant_id: str | None = None):
         scan_id,
         tenant_id,
         job_id=f"health_scan_{scan_id}",
+        job_timeout=settings.worker_job_timeout_seconds,
+        result_ttl=settings.queue_result_ttl_seconds,
+        failure_ttl=settings.queue_failure_ttl_seconds,
+        **rq_trace_kwargs(current_trace_carrier()),
+    )
+
+
+def enqueue_memory_ingest(
+    tenant_id: str,
+    source_type: str,
+    source_id: str,
+):
+    from worker.tasks import run_memory_ingest_job
+
+    job_id = f"memory_{source_type}_{tenant_id}_{source_id}"
+    return get_memory_queue().enqueue(
+        run_memory_ingest_job,
+        tenant_id,
+        source_type,
+        source_id,
+        job_id=job_id[:255],
         job_timeout=settings.worker_job_timeout_seconds,
         result_ttl=settings.queue_result_ttl_seconds,
         failure_ttl=settings.queue_failure_ttl_seconds,

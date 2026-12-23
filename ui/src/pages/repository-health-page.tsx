@@ -36,6 +36,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useSimilarFindingMemories } from "@/hooks/use-memory";
 import { usePrincipal } from "@/hooks/use-principal";
 import { useProjects } from "@/hooks/use-projects";
 import {
@@ -211,10 +212,12 @@ export function RepositoryHealthPage() {
   const reopenFinding = useReopenHealthFinding();
   const feedbackFinding = useFeedbackHealthFinding();
   const createDraftPr = useCreateHealthDraftPr();
+  const similarFindingMemories = useSimilarFindingMemories(selectedFindingId);
 
   const items = findings.data?.items ?? [];
   const selectedFinding =
     items.find((item) => item.finding_id === selectedFindingId) ?? null;
+  const relatedHistory = similarFindingMemories.data?.items ?? [];
   const activeScans = (scans.data ?? []).some(
     (scan) => scan.status === "queued" || scan.status === "running",
   );
@@ -702,6 +705,34 @@ export function RepositoryHealthPage() {
                   <p className="leading-5 text-muted-foreground">
                     {selectedFinding.suggested_fix}
                   </p>
+                </div>
+              ) : null}
+              {relatedHistory.length > 0 ? (
+                <div>
+                  <p className="mono-label mb-1">Related history</p>
+                  <div className="space-y-1.5">
+                    {relatedHistory.slice(0, 3).map((entry) => (
+                      <div
+                        key={entry.memory_id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-surface/30 px-2.5 py-2 text-[11px]"
+                      >
+                        <span className="min-w-0 truncate">{entry.title}</span>
+                        <Badge
+                          variant={
+                            entry.outcome_score > 0.2
+                              ? "success"
+                              : entry.outcome_score < -0.2
+                                ? "danger"
+                                : "outline"
+                          }
+                        >
+                          {entry.source_type.replaceAll("_", " ")} ·{" "}
+                          {entry.outcome_score >= 0 ? "+" : ""}
+                          {entry.outcome_score.toFixed(2)}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               ) : null}
               {selectedFinding.pr_url ? (

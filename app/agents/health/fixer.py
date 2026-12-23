@@ -22,6 +22,7 @@ from app.agents.runtime.kill_switch import (
     health_auto_fix_enabled,
     health_platform_kill_switch_active,
 )
+from app.agents.runtime.memory import schedule_health_finding_memory
 from app.code_fix.kill_switch import is_analysis_only, platform_kill_switch_active
 from app.code_fix.test_runner import ProjectTestResult, run_project_tests
 from app.config import settings
@@ -664,6 +665,15 @@ def open_fix_pr(
                     actor=actor,
                 )
                 session.commit()
+                if settings.memory_enabled:
+                    try:
+                        schedule_health_finding_memory(
+                            finding.tenant_id, finding.finding_id
+                        )
+                    except Exception:
+                        log.bind(finding_id=str(finding.finding_id)).warning(
+                            "failed to schedule health finding memory after PR open"
+                        )
                 if settings.health_notifications_enabled:
                     try:
                         from integrations.notifications import (
@@ -796,6 +806,15 @@ def open_fix_pr(
                     actor=actor,
                 )
                 session.commit()
+                if settings.memory_enabled:
+                    try:
+                        schedule_health_finding_memory(
+                            finding.tenant_id, finding.finding_id
+                        )
+                    except Exception:
+                        log.bind(finding_id=str(finding.finding_id)).warning(
+                            "failed to schedule health finding memory after CI update"
+                        )
                 set_span_attributes(
                     active,
                     {

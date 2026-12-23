@@ -46,6 +46,7 @@ The UI runs at `http://localhost:5173`. If `SQS_ALERT_QUEUE_URL` is empty, the c
 | [13 — Architecture Explained](./13-architecture-explained.md) | Simple professional overview of what OpsFlow does and how it works |
 | [14 — Repository Health Agent](./14-repository-health.md) | Proactive multi-agent scans, findings UI/API, SARIF, scheduled/webhook triggers, allowlisted Draft PRs |
 | [15 — Repository Health User Guide](./15-repository-health-user-guide.md) | Step-by-step guide to enabling, configuring, running, and troubleshooting the Repository Health Agent |
+| [16 — Institutional Memory](./16-institutional-memory.md) | Tenant-scoped outcome memory, retrieval citations, shadow/injection rollout, postmortem drafts, API/UI |
 | [Repository Health QA Report](../REPOSITORY_HEALTH_QA_REPORT.md) | QA evidence, test results, migration/RLS checks, browser QA, and limitations |
 | [Flow Diagrams](./diagrams/README.md) | Plain-English and detailed architecture diagrams (PNG + Mermaid) |
 

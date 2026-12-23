@@ -14,6 +14,7 @@ from botocore.exceptions import (
 from sqlalchemy import or_, select
 
 from api.services.credentials import CredentialError, aws_session_for_project
+from app.agents.runtime.memory import schedule_incident_memory
 from app.code_fix.kill_switch import platform_kill_switch_active
 from app.config import settings
 from app.revert.service import create_revert_pr
@@ -289,6 +290,20 @@ def _audit(session, incident: Incident, action: str, details: dict) -> None:
     )
 
 
+def _schedule_memory(incident: Incident, *, include_revert: bool = False) -> None:
+    try:
+        schedule_incident_memory(
+            incident.incident_id,
+            incident.tenant_id,
+            include_verification=True,
+            include_revert=include_revert,
+        )
+    except Exception:
+        log.bind(incident_id=str(incident.incident_id)).warning(
+            "failed to schedule memory ingestion after verification update"
+        )
+
+
 def _mark_missing_credentials(
     session, incident: Incident, error: str
 ) -> dict:
@@ -301,6 +316,7 @@ def _mark_missing_credentials(
         {"error": error[:1000]},
     )
     session.commit()
+    _schedule_memory(incident)
     log.bind(
         incident_id=str(incident.incident_id),
         tenant_id=incident.tenant_id,
@@ -335,6 +351,7 @@ def _mark_inconclusive(
         },
     )
     session.commit()
+    _schedule_memory(incident)
     log.bind(
         incident_id=str(incident.incident_id),
         tenant_id=incident.tenant_id,
@@ -406,6 +423,7 @@ def _verify_incident_locked(
             if pr.get("state") == "closed":
                 incident.status = "rejected"
                 session.commit()
+                _schedule_memory(incident)
             return {"status": "not_merged"}
 
         merged_at = _parse_dt(pr.get("merged_at")) or now
@@ -429,6 +447,7 @@ def _verify_incident_locked(
                 },
             )
             session.commit()
+            _schedule_memory(incident)
             log.bind(
                 incident_id=str(incident.incident_id),
                 pr_number=incident.pr_number,
@@ -523,6 +542,7 @@ def _verify_incident_locked(
                 },
             )
             session.commit()
+            _schedule_memory(incident, include_revert=True)
             revert = create_revert_pr(
                 incident.incident_id,
                 reason="Original error fingerprint reappeared during verification",
@@ -582,6 +602,7 @@ def _verify_incident_locked(
                 },
             )
             session.commit()
+            _schedule_memory(incident)
             send_gmail_event(
                 event="resolved",
                 incident=incident,

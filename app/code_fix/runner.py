@@ -5,6 +5,10 @@ import json
 import uuid
 from pathlib import Path
 
+from app.agents.runtime.memory import (
+    retrieve_context_for_incident,
+    schedule_incident_memory,
+)
 from app.code_fix.context import fetch_code_context
 from app.code_fix.kill_switch import (
     effective_code_fix_enabled,
@@ -157,6 +161,12 @@ def run_code_fix(
                 active,
                 {"code_fix.status": str(result.get("status", ""))},
             )
+            try:
+                schedule_incident_memory(incident_id, tenant_id)
+            except Exception:
+                log.bind(incident_id=str(incident_id)).warning(
+                    "failed to schedule memory ingestion after code fix"
+                )
             return result
     finally:
         release_incident(incident_id)
@@ -282,6 +292,21 @@ def _run_code_fix_locked(
                     fetch_span,
                     {"context.end_line": context.end_line},
                 )
+            memory_context = ""
+            try:
+                memory_memories, memory_context, memory_injected = (
+                    retrieve_context_for_incident(session, incident, mapping)
+                )
+                log.bind(
+                    incident_id=str(incident_id),
+                    memories=len(memory_memories),
+                    injected=memory_injected,
+                ).info("incident memory retrieved")
+            except Exception:
+                memory_context = ""
+                log.bind(incident_id=str(incident_id)).warning(
+                    "memory retrieval failed; generating patch without memory"
+                )
             patch = generate_patch(
                 context,
                 {
@@ -291,6 +316,7 @@ def _run_code_fix_locked(
                     "commit_sha": incident.commit_sha,
                     "stack_trace": incident.stack_trace or "",
                 },
+                memory_context=memory_context,
             )
             incident.patch_diff = patch.unified_diff
             incident.model_name = settings.ollama_code_model

@@ -570,3 +570,66 @@ export type HealthFindingFeedbackDecision =
   | "accepted"
   | "rejected"
   | "false_positive";
+
+export type MemoryStatus = {
+  environment_enabled: boolean;
+  global_enabled: boolean;
+  global_effective: boolean;
+  tenant_enabled: boolean | null;
+  enabled: boolean;
+  shadow_mode: boolean;
+  embedding_backend: string;
+  embedding_model: string;
+  queue_name: string;
+  max_results: number;
+  max_context_chars: number;
+  postmortem_use_llm: boolean;
+};
+
+export type MemoryEntry = {
+  memory_id: string;
+  tenant_id: string;
+  mapping_id: string | null;
+  service: string | null;
+  source_type: string;
+  source_id: string;
+  title: string;
+  content: string;
+  metadata: Record<string, unknown>;
+  outcome_score: number;
+  status: string;
+  similarity: number | null;
+  score: number | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type MemorySearchResponse = {
+  items: MemoryEntry[];
+  total: number;
+};
+
+export type MemoryRetrieval = {
+  retrieval_id: string;
+  tenant_id: string;
+  mapping_id: string | null;
+  service: string | null;
+  target_type: string;
+  target_id: string;
+  query: string;
+  memory_ids: string[];
+  used_in_prompt: boolean;
+  shadow_mode: boolean;
+  created_at: string;
+  memories: MemoryEntry[];
+};
+
+export type Postmortem = {
+  thread_id: string;
+  memory_id: string;
+  title: string;
+  content: string;
+  metadata: Record<string, unknown>;
+  generated_at: string;
+  updated_at: string;
+};

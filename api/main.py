@@ -14,6 +14,7 @@ from api.routes.credentials import router as credentials_router
 from api.routes.dashboard import router as dashboard_router
 from api.routes.health import router as health_router
 from api.routes.incidents import router as incidents_router
+from api.routes.memory import router as memory_router
 from api.routes.metrics import router as metrics_router
 from api.routes.onboarding import router as onboarding_router
 from api.routes.projects import router as projects_router
@@ -71,6 +72,7 @@ app.include_router(auth_router)
 app.include_router(audit_router)
 app.include_router(credentials_router)
 app.include_router(incidents_router)
+app.include_router(memory_router)
 app.include_router(dashboard_router)
 app.include_router(health_router)
 app.include_router(onboarding_router)

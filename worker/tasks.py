@@ -175,6 +175,47 @@ def _handle_new_alert_impl(
     }
 
 
+def run_memory_ingest_job(
+    tenant_id: str,
+    source_type: str,
+    source_id: str,
+    traceparent: str | None = None,
+    tracestate: str | None = None,
+) -> dict:
+    """RQ entry point for institutional memory ingestion."""
+    from app.agents.runtime.memory import (
+        ingest_memory_event,
+        memory_platform_kill_switch_active,
+    )
+
+    if memory_platform_kill_switch_active():
+        return {
+            "status": "platform_kill_switch",
+            "tenant_id": tenant_id,
+            "source_type": source_type,
+            "source_id": source_id,
+        }
+    carrier = carrier_from_rq_kwargs(
+        {"traceparent": traceparent, "tracestate": tracestate}
+    )
+    with attached_carrier_context(carrier):
+        with span(
+            "rq.memory_ingest",
+            kind="consumer",
+            attributes={
+                "tenant_id": tenant_id,
+                "memory.source_type": source_type,
+                "memory.source_id": source_id,
+            },
+        ) as active:
+            result = ingest_memory_event(tenant_id, source_type, source_id)
+            set_span_attributes(
+                active,
+                {"worker.status": str(result.get("status", ""))},
+            )
+            return result
+
+
 def run_health_scan_job(
     scan_id: str,
     tenant_id: str | None = None,

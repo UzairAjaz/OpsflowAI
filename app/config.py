@@ -97,6 +97,18 @@ class Settings(BaseSettings):
     health_webhook_secret: str = Field(default="")
     health_notifications_enabled: bool = Field(default=False)
 
+    # Institutional memory & self-improving remediation
+    memory_enabled: bool = Field(default=False)
+    memory_queue_name: str = Field(default="memory")
+    memory_shadow_mode: bool = Field(default=True)
+    memory_max_results: int = Field(default=5, ge=1, le=20)
+    memory_max_context_chars: int = Field(default=2500, ge=200, le=20000)
+    memory_timeout_seconds: float = Field(default=3.0, ge=0.1, le=60.0)
+    memory_embed_timeout_seconds: float = Field(default=15.0, ge=0.5, le=120.0)
+    memory_min_score: float = Field(default=0.05, ge=0.0, le=1.0)
+    memory_retention_days: int = Field(default=0, ge=0)
+    memory_postmortem_use_llm: bool = Field(default=True)
+
     # Phase 3: post-merge verification and local Gmail notifications
     manager_email: str = Field(default="uzairejaz987@gmail.com")
     smtp_email: str = Field(default="")

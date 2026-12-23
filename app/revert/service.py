@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
+from app.agents.runtime.memory import schedule_incident_memory
 from app.config import settings
 from app.revert.patch import (
     RevertConflictError,
@@ -191,6 +192,17 @@ def _record_revert_failure(
                     )
                 )
             session.commit()
+            try:
+                schedule_incident_memory(
+                    incident.incident_id,
+                    incident.tenant_id,
+                    include_verification=True,
+                    include_revert=True,
+                )
+            except Exception:
+                log.bind(incident_id=str(incident_id)).warning(
+                    "failed to schedule memory ingestion after revert failure"
+                )
     except Exception:
         log.bind(incident_id=str(incident_id)).exception(
             "failed to persist revert failure state"
@@ -327,6 +339,17 @@ def create_revert_pr(incident_id: uuid.UUID, *, reason: str) -> dict:
                 )
             )
         session.commit()
+        try:
+            schedule_incident_memory(
+                incident.incident_id,
+                incident.tenant_id,
+                include_verification=True,
+                include_revert=True,
+            )
+        except Exception:
+            log.bind(incident_id=str(incident.incident_id)).warning(
+                "failed to schedule memory ingestion after revert creation"
+            )
 
     log.bind(
         incident_id=str(context.incident_id),

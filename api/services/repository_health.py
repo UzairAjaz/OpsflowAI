@@ -34,6 +34,7 @@ from app.agents.health.service import (
     active_scan_for_mapping,
     create_health_scan,
 )
+from app.agents.runtime.memory import schedule_health_finding_memory
 from app.agents.runtime.kill_switch import (
     HEALTH_GLOBAL_ENABLED_KEY,
     HEALTH_TENANT_ENABLED_KEY,
@@ -373,6 +374,12 @@ def ignore_finding(
     )
     session.commit()
     session.refresh(finding)
+    try:
+        schedule_health_finding_memory(finding.tenant_id, finding.finding_id)
+    except Exception:
+        log.bind(finding_id=str(finding.finding_id)).warning(
+            "failed to schedule memory ingestion after ignore"
+        )
     return finding_read(finding)
 
 
@@ -397,6 +404,12 @@ def reopen_finding(
     )
     session.commit()
     session.refresh(finding)
+    try:
+        schedule_health_finding_memory(finding.tenant_id, finding.finding_id)
+    except Exception:
+        log.bind(finding_id=str(finding.finding_id)).warning(
+            "failed to schedule memory ingestion after reopen"
+        )
     return finding_read(finding)
 
 
@@ -437,6 +450,12 @@ def feedback_finding(
     )
     session.commit()
     session.refresh(finding)
+    try:
+        schedule_health_finding_memory(finding.tenant_id, finding.finding_id)
+    except Exception:
+        log.bind(finding_id=str(finding.finding_id)).warning(
+            "failed to schedule memory ingestion after feedback"
+        )
     return finding_read(finding)
 
 

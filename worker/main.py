@@ -9,7 +9,7 @@ from app.code_fix.kill_switch import platform_kill_switch_active
 from app.config import settings
 from observability.logging import configure_logging, get_logger
 from observability.tracing import configure_tracing, force_flush_tracing
-from worker.queue import get_connection, get_health_queue, get_queue
+from worker.queue import get_connection, get_health_queue, get_memory_queue, get_queue
 
 log = get_logger(stage="worker.rq")
 
@@ -29,6 +29,7 @@ def main() -> None:
     burst = "--burst" in args
     queue_name = _selected_queue_name(args)
     health_queue = queue_name == settings.health_queue_name
+    memory_queue = queue_name == settings.memory_queue_name
     try:
         while True:
             if platform_kill_switch_active():
@@ -49,6 +50,18 @@ def main() -> None:
                     time.sleep(5)
                     continue
                 queue = get_health_queue()
+            elif memory_queue:
+                from app.agents.runtime.memory import (
+                    memory_platform_kill_switch_active,
+                )
+
+                if memory_platform_kill_switch_active():
+                    log.info("institutional memory paused; RQ worker paused")
+                    if burst:
+                        return
+                    time.sleep(5)
+                    continue
+                queue = get_memory_queue()
             else:
                 queue = get_queue()
             worker = SimpleWorker([queue], connection=get_connection())

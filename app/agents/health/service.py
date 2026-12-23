@@ -21,6 +21,7 @@ from app.agents.runtime.kill_switch import (
     health_platform_kill_switch_active,
 )
 from app.agents.runtime.locks import claim_scan, release_scan, scan_exists
+from app.agents.runtime.memory import schedule_health_finding_memory
 from app.agents.runtime.registry import (
     get_registry,
     resolve_agent_names,
@@ -398,6 +399,10 @@ def run_health_scan(
                     session=session,
                     github_client=client,
                     started_at=started,
+                    extra={
+                        "scan_id": str(scan_id),
+                        "service": mapping.service,
+                    },
                 )
 
                 drafts: list[FindingDraft] = []
@@ -527,6 +532,17 @@ def run_health_scan(
                     },
                 )
                 session.commit()
+                if settings.memory_enabled:
+                    for finding in seen_findings[:100]:
+                        if finding.finding_id is not None:
+                            try:
+                                schedule_health_finding_memory(
+                                    scan.tenant_id, finding.finding_id
+                                )
+                            except Exception:
+                                log.bind(
+                                    finding_id=str(finding.finding_id)
+                                ).warning("failed to schedule health finding memory")
                 set_span_attributes(
                     scan_span,
                     {

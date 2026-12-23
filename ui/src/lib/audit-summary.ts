@@ -252,6 +252,28 @@ export function auditSummary(
     }
     case "health.pr_closed_ci_failed":
       return "Closed health Draft PR after CI failure";
+    case "settings.memory_switch_updated":
+      return `${d.enabled ? "Enabled" : "Paused"} institutional memory${
+        reason ? ` — ${truncate(reason, 100)}` : ""
+      }`;
+    case "memory.ingested": {
+      const kind = text(d.source_type)?.replace(/_/g, " ") ?? "record";
+      const score = text(d.outcome_score);
+      return `Indexed ${kind} memory${
+        score !== null ? ` (outcome ${score})` : ""
+      }`;
+    }
+    case "memory.retrieved": {
+      const count = text(d.count) ?? "0";
+      const target = text(d.target_id);
+      return `Retrieved ${count} memory item(s)${
+        target ? ` for ${target}` : ""
+      }`;
+    }
+    case "postmortem.generated":
+      return `Generated postmortem draft${
+        d.used_llm ? " (LLM-assisted)" : " (template)"
+      }`;
     case "health.patch_invalid": {
       const errors = Array.isArray(d.errors)
         ? d.errors.map((item) => String(item)).join("; ")

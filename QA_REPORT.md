@@ -12,9 +12,11 @@
 
 **Overall status: READY FOR THE CORE DEMO.**
 
-- Backend native suite: **53/53 passed** (includes LLM guardrails, distributed tracing, and Repository Health Agent scanner/integration/QA security suites)
+- Backend native suite: **54/54 passed** (includes LLM guardrails, distributed tracing, Repository Health Agent suites, and Institutional Memory suite)
 - Dedicated Repository Health QA report: [`REPOSITORY_HEALTH_QA_REPORT.md`](./REPOSITORY_HEALTH_QA_REPORT.md)
 - Repository Health user guide: [`docs/15-repository-health-user-guide.md`](./docs/15-repository-health-user-guide.md)
+- Institutional Memory guide: [`docs/16-institutional-memory.md`](./docs/16-institutional-memory.md)
+- Alembic head: `e9f0a1b2c3d4` (institutional memory tables + RLS + HNSW index)
 - UI typecheck: **PASS**
 - UI production build: **PASS**
 - Playwright smoke (`npm run smoke`): **PASS** (last verified before health page addition), **0 console errors**, logout returns to `/login`
@@ -22,7 +24,7 @@
   - `retriva`: 3 projects, 3 environment routes, 7 incidents, 32 audit rows (last verified before Docker shutdown; health migration applied 2026-12-20)
   - `mediconnect`: 1 incident, 3 audit rows
   - two `reporteq` workspaces: empty
-- Alembic head: `d8e9f0a1b2c3` (applied locally)
+- Alembic head: `e9f0a1b2c3d4` (institutional memory migration applied locally)
 - Proactive Repository Health Agent implemented (phases 1–3): multi-agent runtime/registry, deterministic scanners (secrets, AST quality, security, dependencies, test gaps), bounded Ollama review with strict guardrails + redaction + cache, scan service/locks/kill switches, manual/scheduled/webhook triggers, dedicated RQ health queue, Draft PR fixer with validation/tests/CI handling/notifications, RLS tables (`health_scans`, `health_findings`, `health_llm_cache`), API + UI page/settings, SARIF export + feedback loop.
 
 The incident-centric demo path is stable: dashboard, incident list/preview/workspace (Overview, Patch, Timeline, Verification), approvals, projects/environment routes, settings, team management, audit log, onboarding, themes, command palette, and login/logout.
@@ -46,7 +48,7 @@ The incident-centric demo path is stable: dashboard, incident list/preview/works
 
 | Command | Result | Evidence |
 |---|---|---|
-| `.\.venv\Scripts\python.exe -m tests.run_all` | **PASS - 53/53** | Run with `AWS_ENDPOINT_URL=http://127.0.0.1:9`, fake AWS credentials, and `AWS_EC2_METADATA_DISABLED=true`. |
+| `.\.venv\Scripts\python.exe -m tests.run_all` | **PASS - 54/54** | Run with `AWS_ENDPOINT_URL=http://127.0.0.1:9`, fake AWS credentials, and `AWS_EC2_METADATA_DISABLED=true`. |
 | `npm run typecheck` | **PASS** | `tsc --noEmit --pretty false` exited 0. |
 | `npm run build` | **PASS** | Vite production build completed successfully (includes `repository-health-page` chunk). |
 | `npm run smoke` | **PASS** | Existing Retriva owner login; dashboard, incidents, incident workspace, approvals, projects, project dialog, settings, command palette, logout to `/login`; **0 console errors**. |
@@ -73,6 +75,7 @@ The incident-centric demo path is stable: dashboard, incident list/preview/works
 - `tests.check_repository_health_scanners` (multi-agent registry, AST/secret/security/dependency/test-gap scanners, deterministic fixers, snapshot/local git, LLM guardrails/redaction/evidence validation, notifications)
 - `tests.check_repository_health` (scan service persistence/dedupe/auto-resolve, secrets masking, Draft PR fixer + tests + dedupe, auto-fix gating, CI-failure close, scheduler, API/RBAC/tenant scope/SARIF/feedback, GitHub webhook HMAC)
 - `tests.check_repository_health_qa` (RLS on health tables as app role, RBAC role matrix, cross-tenant access, kill switches, webhook edge cases, scan locking/stale recovery, LLM cache reuse, fixer prerequisites fail-closed)
+- `tests.check_institutional_memory` (memory ingestion/redaction/idempotency/scoring/backfill, RLS on memory tables, retrieval ranking + shadow/injection + citations, prompt-injection guardrails and health cache keys, postmortem LLM + deterministic fallback, hooks/RQ job, memory API/RBAC/tenant isolation)
 
 The suite also retains all original checks (webhook, ingestion, rate limit, durable checkpoint, worker, code-fix kill switch, code-alert normalization, Lambda raw, UI API, and weeks 1–6).
 

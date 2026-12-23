@@ -20,6 +20,7 @@ import {
   StatusBadge,
 } from "@/components/incidents/badges";
 import { IncidentContext } from "@/components/incidents/incident-context";
+import { IncidentMemory } from "@/components/incidents/incident-memory";
 import { IncidentOverview } from "@/components/incidents/incident-overview";
 import { IncidentPatch } from "@/components/incidents/incident-patch";
 import { IncidentPipeline } from "@/components/incidents/pipeline";
@@ -506,6 +507,7 @@ export function IncidentDetailPage() {
                 </span>
               ) : null}
             </TabsTrigger>
+            <TabsTrigger value="memory">Memory</TabsTrigger>
             <TabsTrigger value="verification">Verification</TabsTrigger>
           </TabsList>
           <TabsContent value="overview">
@@ -518,6 +520,12 @@ export function IncidentDetailPage() {
             <Card className="p-5">
               <IncidentTimeline events={detail.timeline} />
             </Card>
+          </TabsContent>
+          <TabsContent value="memory">
+            <IncidentMemory
+              threadId={detail.thread_id}
+              canRespond={canRespond}
+            />
           </TabsContent>
           <TabsContent value="verification">
             <IncidentVerification incident={detail} />
