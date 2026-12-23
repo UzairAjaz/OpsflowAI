@@ -8,10 +8,12 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import { useAuth } from "@/auth/auth-provider";
 import { OpsFlowLogo } from "@/components/brand/opsflow-logo";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { UserAvatar } from "@/components/user-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StatusDot, statusLabels } from "@/components/status-dot";
@@ -50,6 +52,7 @@ type TopbarProps = {
 
 export function Topbar({ title, onOpenCommand }: TopbarProps) {
   const { logout } = useAuth();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const isFetching = useIsFetching();
   const health = useHealth();
@@ -243,17 +246,22 @@ export function Topbar({ title, onOpenCommand }: TopbarProps) {
           <LogOut className="h-3.5 w-3.5" />
         </Button>
 
-        <div className="ml-1 flex items-center gap-2 border-l border-border/60 pl-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-full border border-border/70 bg-surface text-[10px] font-semibold text-foreground">
-            {(
+        <button
+          type="button"
+          onClick={() => navigate("/settings?tab=profile")}
+          title="Profile settings"
+          aria-label="Open profile settings"
+          className="ml-1 flex items-center gap-2 rounded-lg border-l border-border/60 py-1 pl-2 pr-1.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <UserAvatar
+            name={
               principal.data?.display_name ??
               principal.data?.email ??
-              principal.data?.subject ??
-              "OP"
-            )
-              .slice(0, 2)
-              .toUpperCase()}
-          </div>
+              principal.data?.subject
+            }
+            avatarUrl={principal.data?.avatar_url}
+            size="sm"
+          />
           <div className="hidden leading-tight md:block">
             <p className="max-w-[160px] truncate text-[11px] font-medium">
               {principal.data?.display_name ??
@@ -265,7 +273,7 @@ export function Topbar({ title, onOpenCommand }: TopbarProps) {
               {principal.data?.role ?? "viewer"}
             </p>
           </div>
-        </div>
+        </button>
       </div>
     </header>
   );

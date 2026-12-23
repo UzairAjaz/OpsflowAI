@@ -159,8 +159,26 @@ export type Principal = {
   role: string;
   email?: string | null;
   display_name?: string | null;
+  avatar_url?: string | null;
   is_platform_admin?: boolean;
   memberships?: MembershipSummary[];
+};
+
+export type UserProfile = {
+  user_id: string;
+  tenant_id: string;
+  email: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  role: TeamRole;
+  is_platform_admin: boolean;
+  memberships: MembershipSummary[];
+  created_at: string | null;
+};
+
+export type UserProfileUpdate = {
+  display_name?: string;
+  avatar_url?: string | null;
 };
 
 export type AuthResponse = {

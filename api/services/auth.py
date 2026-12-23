@@ -179,6 +179,7 @@ def _principal(
         role=role,
         email=user.email,
         display_name=user.display_name,
+        avatar_url=user.avatar_url,
         is_platform_admin=bool(user.is_platform_admin),
         memberships=_memberships_for(session, user.user_id),
     )
@@ -198,6 +199,7 @@ def _issue_access(
         user_id=user.user_id,
         email=user.email,
         display_name=user.display_name,
+        avatar_url=user.avatar_url,
         is_platform_admin=bool(user.is_platform_admin),
         session_id=str(membership.membership_id),
         token_version=int(user.token_version or 0),
@@ -555,6 +557,7 @@ def load_principal(session: Session, user_id: uuid.UUID) -> Principal | None:
         role=preferred.role,
         email=user.email,
         display_name=user.display_name,
+        avatar_url=user.avatar_url,
         is_platform_admin=bool(user.is_platform_admin),
         memberships=memberships,
     )

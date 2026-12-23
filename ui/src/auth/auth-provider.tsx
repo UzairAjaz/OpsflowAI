@@ -47,6 +47,7 @@ type AuthContextValue = {
   }) => Promise<AuthResponse>;
   switchWorkspace: (tenantId: string) => Promise<AuthResponse>;
   createWorkspace: (input: WorkspaceCreateInput) => Promise<AuthResponse>;
+  updatePrincipal: (updates: Partial<Principal>) => void;
   logout: () => Promise<void>;
 };
 
@@ -170,6 +171,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [applyWorkspaceSession, queryClient],
   );
 
+  const updatePrincipal = useCallback(
+    (updates: Partial<Principal>) => {
+      setPrincipal((current) =>
+        current ? { ...current, ...updates } : current,
+      );
+      queryClient.setQueryData<Principal | undefined>(
+        principalKey,
+        (current) => (current ? { ...current, ...updates } : current),
+      );
+    },
+    [queryClient],
+  );
+
   const logout = useCallback(async () => {
     await logoutRequest();
     setIsAuthenticated(false);
@@ -187,6 +201,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       acceptInvitation,
       switchWorkspace,
       createWorkspace,
+      updatePrincipal,
       logout,
     }),
     [
@@ -198,6 +213,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       acceptInvitation,
       switchWorkspace,
       createWorkspace,
+      updatePrincipal,
       logout,
     ],
   );

@@ -223,6 +223,7 @@ class Settings(BaseSettings):
     auth_password_reset_ttl_minutes: int = Field(default=30)
     auth_invitation_ttl_hours: int = Field(default=72)
     app_public_url: str = Field(default="http://127.0.0.1:5173")
+    profile_update_rate_limit_per_minute: int = Field(default=30, ge=1, le=600)
 
     # Project credential encryption (AES-256-GCM). Generate a 32-byte base64 key.
     secrets_encryption_key: str = Field(default="")

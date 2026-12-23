@@ -252,6 +252,12 @@ export function auditSummary(
     }
     case "health.pr_closed_ci_failed":
       return "Closed health Draft PR after CI failure";
+    case "profile.updated": {
+      const fields = Array.isArray(d.fields)
+        ? d.fields.map((field) => humanKey(String(field))).join(", ")
+        : "";
+      return `Updated profile${fields ? ` — ${fields}` : ""}`;
+    }
     case "settings.memory_switch_updated":
       return `${d.enabled ? "Enabled" : "Paused"} institutional memory${
         reason ? ` — ${truncate(reason, 100)}` : ""

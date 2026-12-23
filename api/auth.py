@@ -34,6 +34,7 @@ class Principal(BaseModel):
     role: Role
     email: str | None = None
     display_name: str | None = None
+    avatar_url: str | None = None
     is_platform_admin: bool = False
     memberships: list[MembershipSummary] = Field(default_factory=list)
 
@@ -163,6 +164,7 @@ def _principal_from_authorization(authorization: str) -> Principal:
                     role="admin",
                     email=user.email,
                     display_name=user.display_name,
+                    avatar_url=user.avatar_url,
                     is_platform_admin=True,
                 )
             )
@@ -192,6 +194,7 @@ def _principal_from_authorization(authorization: str) -> Principal:
                 role=_normalize_membership_role(membership.role),
                 email=user.email,
                 display_name=user.display_name,
+                avatar_url=user.avatar_url,
                 is_platform_admin=bool(user.is_platform_admin),
             )
         )
@@ -206,6 +209,7 @@ def create_access_token(
     user_id: UUID | str | None = None,
     email: str | None = None,
     display_name: str | None = None,
+    avatar_url: str | None = None,
     is_platform_admin: bool = False,
     session_id: str | None = None,
     token_type: str = "access",
@@ -223,6 +227,7 @@ def create_access_token(
         "role": role,
         "email": email,
         "display_name": display_name,
+        "avatar_url": avatar_url,
         "is_platform_admin": is_platform_admin,
         "sid": session_id,
         "token_type": token_type,

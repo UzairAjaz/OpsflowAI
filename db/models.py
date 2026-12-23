@@ -87,6 +87,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), nullable=False)
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(128))
+    avatar_url: Mapped[str | None] = mapped_column(String(512))
     # Kept for backward compatibility. Membership.role is authoritative.
     role: Mapped[str] = mapped_column(
         String(32), nullable=False, default="admin", server_default="admin"

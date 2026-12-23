@@ -5,6 +5,7 @@ import {
   ShieldCheck,
   ShieldHalf,
 } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 
 import { ErrorState } from "@/components/error-state";
 import { PageHeader } from "@/components/page-header";
@@ -13,6 +14,7 @@ import { AppearancePanel } from "@/components/settings/appearance-panel";
 import { GlobalKillSwitchCard } from "@/components/settings/global-kill-switch-card";
 import { HealthAgentSwitchCard } from "@/components/settings/health-agent-switch-card";
 import { MemorySwitchCard } from "@/components/settings/memory-switch-card";
+import { ProfileSettingsPanel } from "@/components/settings/profile-settings-panel";
 import { ProjectKillSwitchTable } from "@/components/settings/project-kill-switch-table";
 import { TeamPanel } from "@/components/settings/team-panel";
 import { WorkspaceDataPanel } from "@/components/settings/workspace-data-panel";
@@ -45,13 +47,42 @@ const safetyLayers = [
   },
 ];
 
+const SETTINGS_TABS = [
+  "profile",
+  "kill-switch",
+  "appearance",
+  "health",
+  "team",
+  "safety",
+  "data",
+] as const;
+
+type SettingsTab = (typeof SETTINGS_TABS)[number];
+
 export function SettingsPage() {
   const killSwitch = useKillSwitch();
   const principal = usePrincipal();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const activeTab: SettingsTab = (SETTINGS_TABS as readonly string[]).includes(
+    requestedTab ?? "",
+  )
+    ? (requestedTab as SettingsTab)
+    : "kill-switch";
   const canManage = canManageWorkspace(principal.data?.role);
   const activeMembership = principal.data?.memberships?.find(
     (membership) => membership.tenant_id === principal.data?.tenant_id,
   );
+
+  function handleTabChange(value: string) {
+    const next = new URLSearchParams(searchParams);
+    if (value === "kill-switch") {
+      next.delete("tab");
+    } else {
+      next.set("tab", value);
+    }
+    setSearchParams(next, { replace: true });
+  }
 
   return (
     <div className="space-y-5">
@@ -61,8 +92,9 @@ export function SettingsPage() {
         description="Inspect integration health, manage kill switches, and verify the runtime configuration."
       />
 
-      <Tabs defaultValue="kill-switch">
+      <Tabs value={activeTab} onValueChange={handleTabChange}>
         <TabsList className="w-full justify-start overflow-x-auto">
+          <TabsTrigger value="profile">Profile</TabsTrigger>
           <TabsTrigger value="kill-switch">Kill switches</TabsTrigger>
           <TabsTrigger value="appearance">Appearance</TabsTrigger>
           <TabsTrigger value="health">System health</TabsTrigger>
@@ -70,6 +102,10 @@ export function SettingsPage() {
           <TabsTrigger value="safety">Safety model</TabsTrigger>
           <TabsTrigger value="data">Data & danger</TabsTrigger>
         </TabsList>
+
+        <TabsContent value="profile" className="space-y-4">
+          <ProfileSettingsPanel />
+        </TabsContent>
 
         <TabsContent value="kill-switch" className="space-y-4">
           {killSwitch.isError ? (

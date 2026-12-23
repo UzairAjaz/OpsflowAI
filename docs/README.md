@@ -47,6 +47,7 @@ The UI runs at `http://localhost:5173`. If `SQS_ALERT_QUEUE_URL` is empty, the c
 | [14 — Repository Health Agent](./14-repository-health.md) | Proactive multi-agent scans, findings UI/API, SARIF, scheduled/webhook triggers, allowlisted Draft PRs |
 | [15 — Repository Health User Guide](./15-repository-health-user-guide.md) | Step-by-step guide to enabling, configuring, running, and troubleshooting the Repository Health Agent |
 | [16 — Institutional Memory](./16-institutional-memory.md) | Tenant-scoped outcome memory, retrieval citations, shadow/injection rollout, postmortem drafts, API/UI |
+| [17 — Profile Settings](./17-profile-settings.md) | Self-service display name and HTTPS avatar URL, initials fallback, validation/security, API/UI, tests |
 | [Repository Health QA Report](../REPOSITORY_HEALTH_QA_REPORT.md) | QA evidence, test results, migration/RLS checks, browser QA, and limitations |
 | [Flow Diagrams](./diagrams/README.md) | Plain-English and detailed architecture diagrams (PNG + Mermaid) |
 

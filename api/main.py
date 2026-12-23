@@ -22,6 +22,7 @@ from api.routes.repository_health import router as repository_health_router
 from api.routes.rulebooks import router as rulebooks_router
 from api.routes.settings import router as settings_router
 from api.routes.team import router as team_router
+from api.routes.users import router as users_router
 from api.routes.webhooks import router as webhooks_router
 from api.routes.workspace import router as workspace_router
 from api.routes.workspaces import router as workspaces_router
@@ -80,6 +81,7 @@ app.include_router(projects_router)
 app.include_router(repository_health_router)
 app.include_router(settings_router)
 app.include_router(team_router)
+app.include_router(users_router)
 app.include_router(workspace_router)
 app.include_router(workspaces_router)
 app.include_router(rulebooks_router)
